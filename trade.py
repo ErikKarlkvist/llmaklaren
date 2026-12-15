@@ -288,7 +288,8 @@ BOT_FX = {"rocket", "stonks", "rainUp", "bull", "crab", "candles", "sweat", "sad
 
 
 def bot(lines):
-    """Skriver maskotens repliker (data/bot.json) som report.py lägger i data.json. next_check = nästa schemalagda runda."""
+    """Skriver maskotens repliker (data/bot.json) som report.py lägger i data.json. next_check = när panelen tidigast
+    kan visa nästa rundas repliker: Termys nästa runda, och för en annan bot Termys första runda efter botens egen."""
     out = []
     for raw in lines:
         fx, sep, text = raw.partition("|")
@@ -307,7 +308,7 @@ def bot(lines):
     if sum("fx" in l for l in out) > 1:
         sys.exit("Högst en replik med effekt (det är meme-repliken). Status och strategi skrivs utan effekt.")
     now = datetime.now(C.TZ).replace(microsecond=0)
-    block = {"written": now.isoformat(), "next_check": hours.next_round(now).isoformat(), "lines": out}
+    block = {"written": now.isoformat(), "next_check": hours.next_publish(now, B.rounds()).isoformat(), "lines": out}
     BOT.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"bot.json: {len(out)} repliker, nästa koll {block['next_check'][:16].replace('T', ' ')}")
 

@@ -92,17 +92,25 @@ def hours_today(market: str, t=None) -> str:
     return f"{o:%H:%M}–{c:%H:%M}"
 
 
-def next_round(t: datetime | None = None) -> datetime:
-    """Nästa schemalagda beslutsrunda (SCHEDULED_ROUNDS) då minst en börs är öppen. Rundor då allt är stängt
-    avslutas direkt och räknas inte."""
+def next_round(t: datetime | None = None, rounds: list[str] | None = None) -> datetime:
+    """Nästa schemalagda beslutsrunda (SCHEDULED_ROUNDS, eller `rounds` för en annan bots schema) då minst en börs
+    är öppen. Rundor då allt är stängt avslutas direkt och räknas inte."""
     from datetime import timedelta
     from .config import SCHEDULED_ROUNDS
     t = (t or now()).astimezone(TZ)
     for day in range(14):
         d = (t + timedelta(days=day)).date()
-        for hhmm in SCHEDULED_ROUNDS:
+        for hhmm in rounds or SCHEDULED_ROUNDS:
             h, m = map(int, hhmm.split(":"))
             r = datetime(d.year, d.month, d.day, h, m, tzinfo=TZ)
             if r > t and any_open(r):
                 return r
     return t + timedelta(days=1)
+
+
+def next_publish(t: datetime | None = None, rounds: list[str] | None = None) -> datetime:
+    """När panelen tidigast kan visa nya repliker från en bot med schemat `rounds`. Bara Termys rundor
+    (SCHEDULED_ROUNDS) publicerar panelen, så det är Termys första runda efter botens egen nästa runda."""
+    from datetime import timedelta
+    own = next_round(t, rounds)
+    return next_round(own - timedelta(seconds=1)) if rounds else own

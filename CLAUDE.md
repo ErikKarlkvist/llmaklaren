@@ -115,8 +115,8 @@ Maskoten i panelen räknar själv ut sitt humör ur data.json (månad mot målet
 - **Bygg på det som faktiskt hänt**. Hitta aldrig på siffror, och var ärlig när det går dåligt.
 - **Aldrig något som låter som investeringsråd** till andra ("köp X nu", riktkurser). Det är botens egen plan för sin låtsasportfölj.
 - Effekt är valfri: `effekt|text`, där effekt är en av `rocket, stonks, rainUp, bull, crab, candles, sweat, sad, paper, night`. Stonks pekar upp, rakt eller ned efter humöret. Okända effekter ignoreras.
-- Kommandot sätter `written` till nu och `next_check` till nästa schemalagda runda då någon börs är öppen (`hours.next_round`). Det skriver `data/bot.json`, som `report.py` lägger i data.json som `bot`. Redigera inte filen för hand.
-- När `next_check` har passerat visar boten "Kollar marknaden… 🔍" och hämtar data.json varje minut. Blocket gäller till nästa koll (eller ett dygn). Är det inaktuellt visar sidan läget och innehaven ur data.json, plus ett skriptat meme.
+- Kommandot sätter `written` till nu och `next_check` till när panelen tidigast kan visa nästa rundas repliker (`hours.next_publish`): Termys nästa schemalagda runda då någon börs är öppen, och för Fritz och Tessa Termys första runda efter deras egen nästa runda, eftersom bara Termys rundor publicerar panelen. Deras rundtider står som `rounds` i `bot/bots.py` och måste följa de schemalagda uppgifterna i Claude. Det skriver `data/bot.json`, som `report.py` lägger i data.json som `bot`. Redigera inte filen för hand.
+- När `next_check` har passerat visar boten "Kollar marknaden… 🔍" och hämtar data.json varje minut. Är datan byggd efter `next_check` (`generated_at`) kom inga nya repliker, och då visas de gamla utan väntan. Blocket gäller till nästa koll (eller ett dygn). Är det inaktuellt visar sidan läget och innehaven ur data.json, plus ett skriptat meme.
 - Extra rundor (`wake.py`) publicerar inte panelen och behöver inte skriva repliker.
 
 ### Heta tips (varje schemalagd runda, om något är värt att läsa)

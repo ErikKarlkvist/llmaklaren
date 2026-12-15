@@ -197,6 +197,7 @@ def main():
             print(f"[{B.name(b)}] vyn misslyckades: {ex!r}")
     out = {
         "generated": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"),
+        "generated_at": datetime.now(C.TZ).replace(microsecond=0).isoformat(),   # med tidszon, för panelens "nästa koll"
         "markets": {m: {**v, "status": hours.status(m), "hours": hours.hours_today(m)}
                     for m, v in latest.get("markets", {}).items()}, "fx": fx,
         "tier": "0 kr/mån",

@@ -1491,8 +1491,9 @@ function botBlock(d) {
     return { text: text.slice(0, 140), fx };
   });
   if (!lines.length) return null;
-  const n = Date.parse(b.next_check);
-  return { lines, i: 0, written: new Date(w), next: isNaN(n) ? null : new Date(n) };
+  // byggdes datan efter "nästa koll" skrev rundan inga nya repliker: visa de gamla i stället för att fastna i "Kollar marknaden"
+  const n = Date.parse(b.next_check), g = Date.parse(d.generated_at);
+  return { lines, i: 0, written: new Date(w), next: isNaN(n) || g >= n ? null : new Date(n) };
 }
 
 function runFx(name, key) {
@@ -1603,7 +1604,7 @@ function clock() {
   }
   if (!ai.lines.length) { $("next").textContent = `Skriptade repliker · data från ${D ? String(D.generated).slice(11) : "–"}`; return; }
   const before = $("next").offsetHeight;
-  $("next").innerHTML = `Skrivet av boten ${hm(ai.written)}` + (next ? ` · nästa koll <b>${when(next)}</b>, om ${left(next - Date.now())}` : "");
+  $("next").innerHTML = `Skrivet av boten ${when(ai.written)}` + (next ? ` · nästa koll <b>${when(next)}</b>, om ${left(next - Date.now())}` : "");
   if ($("next").offsetHeight !== before) fitFact();
 }
 

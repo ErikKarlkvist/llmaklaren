@@ -14,6 +14,8 @@ tick.py och report.py körs alltid som Termy (main).
 
 `rules` skriver över riskreglerna i bot/config.py för en bot. None betyder ingen automatisk stopp.
 Spärrarna för storlek (per post, derivat, köp per vecka) är desamma för alla: det är skyddsräcken, inte strategi.
+`rounds` är tiderna (svensk tid) för botens egen schemalagda molnrunda, och måste följa uppgiften i Claude. Den
+används bara till "nästa koll" i panelen. Utan `rounds` gäller Termys SCHEDULED_ROUNDS.
 """
 import os
 import sys
@@ -28,9 +30,11 @@ BOTS = {
              "rules": {}},
     "fri": {"name": "Fritz", "kind": "llm", "risk": "valfri",
             "strategy": "Helt eget omdöme. Samma data, inga strategiregler, skriver sin egen strategi.",
+            "rounds": ["10:00", "13:00", "16:00", "17:00", "19:00", "21:00"],
             "rules": {"stop": None, "stop_deriv": None, "trail": False}},
     "tes": {"name": "Tessa", "kind": "llm", "risk": "medel",
             "strategy": "Läser djupt och tänker långsiktigt: en tes per innehav, veckor till månader.",
+            "rounds": ["17:45"],
             "rules": {"stop": 0.10, "stop_deriv": 0.25, "trail": False}},
     "momentum": {"name": "Momo", "kind": "regel", "risk": "medel–hög",
                  "strategy": "De fem starkaste aktierna på 12-1 månader över sitt 200-dagarssnitt. Månadsvis.",
@@ -51,6 +55,11 @@ def current() -> str:
 
 def name(bot=None) -> str:
     return BOTS.get(bot or current(), {}).get("name", bot or current())
+
+
+def rounds(bot=None):
+    """Botens egna rundtider, eller None för Termys schema (SCHEDULED_ROUNDS)."""
+    return BOTS.get(bot or current(), {}).get("rounds")
 
 
 def rule(key, bot=None):

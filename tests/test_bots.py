@@ -190,6 +190,27 @@ def test_andra_botar_ser_inte_termys_innehav_i_triggers():
         assert t[1]["strong"]
 
 
+def test_nasta_koll_foljer_botens_eget_schema(offline, monkeypatch):
+    """Fritz och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
+    from datetime import datetime as real
+
+    class Clock(real):
+        @classmethod
+        def now(cls, tz=None):
+            return real(2026, 11, 30, 10, 2, tzinfo=C.TZ)
+    monkeypatch.setattr(trade, "datetime", Clock)
+    nc = lambda: json.loads((C.bot_dir() / "bot.json").read_text(encoding="utf-8"))["next_check"][:16]
+    lines = ["Värde 10 000 kr.", "Plan: ingen affär.", "Väntar på läget."]
+    trade.bot(lines)
+    assert nc() == "2026-11-30T12:45"
+    with B.use("fri"):
+        trade.bot(lines)
+        assert nc() == "2026-11-30T15:45"
+    with B.use("tes"):
+        trade.bot(lines)
+        assert nc() == "2026-11-30T18:45"
+
+
 def test_botligan_i_data_json(offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")

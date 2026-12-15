@@ -137,6 +137,31 @@ def test_panelen_laddar_utan_fel(site, browser, skin):
     assert not errors, errors
 
 
+@pytest.mark.parametrize("gen_min_ago, stuck", [(0, False), (90, True)])
+def test_boten_fastnar_inte_i_kollar_marknaden(site, browser, gen_min_ago, stuck):
+    """Passerad "nästa koll": boten väntar bara om datan är äldre än kollen. Byggdes datan efteråt kom inga nya repliker."""
+    from datetime import timedelta
+    now = datetime.now().astimezone()
+    iso = lambda m: (now - timedelta(minutes=m)).isoformat()
+
+    def patch(route):
+        d = route.fetch().json()
+        d["generated_at"] = iso(gen_min_ago)
+        d["views"]["fri"]["bot"] = {"written": iso(120), "next_check": iso(60), "lines": [{"text": "Fritz gamla replik."}]}
+        route.fulfill(json=d)
+    page = browser.new_page(viewport={"width": 1400, "height": 1000})
+    page.route("**/data.json", patch)
+    page.add_init_script("localStorage.setItem('yolobot-skin', 'pixel')")
+    page.goto(site)
+    page.wait_for_function("document.querySelector('#stats .stat') !== null", timeout=10_000)
+    page.wait_for_timeout(1500)
+    assert page.evaluate("thinking") is stuck
+    assert ("Kollar marknaden" in page.inner_text("#meme")) is stuck
+    assert ("Skrivet av boten" in page.inner_text("#next")) is not stuck
+    assert page.evaluate("ai.lines[0].text") == "Fritz gamla replik."
+    page.close()
+
+
 @pytest.mark.parametrize("width, runs", [(700, True), (2400, False)])
 def test_makroraden_ar_en_rad_och_rullar_nar_den_inte_far_plats(site, browser, width, runs):
     page = browser.new_page(viewport={"width": width, "height": 900})
