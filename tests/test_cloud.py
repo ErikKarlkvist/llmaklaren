@@ -135,7 +135,7 @@ def test_q_laser_ur_molnet_och_sql_ar_skrivskyddad(pg, capsys):
     store.put_news("2026-12-02 10:00", [{"link": "https://example.com/a", "source": "MFN", "ticker": "BOL.ST", "title": "Rapport", "text": "x"}])
     q.sql("SELECT ticker, title FROM news")
     assert "BOL.ST | Rapport" in capsys.readouterr().out
-    with pytest.raises(Exception):
+    with pytest.raises(SystemExit, match="SQL-fel: .*read-only"):     # q.sql ger en rad i stället för en traceback
         q.sql("DELETE FROM news")
     assert store.connect().execute("SELECT count(*) FROM news").fetchone()[0] == 1
 
