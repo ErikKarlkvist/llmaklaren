@@ -178,6 +178,10 @@ def brief():
     if sk:
         out.append(f"Avstod (q.py eval): {sk['n']} mätta, {sk['missed']} missade affärer, {sk['right']} rätt att avstå, "
                    f"i snitt {pct(sk['edge'], 2)} mot index åt affärens håll")
+    so = rv["sales"]["total"]
+    if so:
+        out.append(f"Sålt (q.py eval): {so['n']} mätta, {so['missed']} för tidigt, {so['right']} rätt att sälja, "
+                   f"i snitt {pct(so['edge'], 2)} mot index åt postens håll efter säljet")
     att = [f"{short(t)} {v['ratio']}x" for t, v in d.get("attention", {}).items() if v["ratio"] >= 2]
     if att:
         out.append("Wikipedia-uppmärksamhet: " + " · ".join(att))
@@ -388,6 +392,21 @@ def evaluate():
             print(f"  {g['name']:18} {g['n']} st  {g['pnl']:+8.0f} kr  alfa i snitt {pct(g['alpha'], 2):>8}  slog index {g['beat']} av {g['measured']}{lvl}")
     print("Få affärer säger lite. S&P 500 räknas i dollar, mina siffror i kronor.")
     skips(rv)
+    sales(rv)
+
+
+def sales(rv):
+    """Varje försäljning och vad underliggande gjorde sedan, åt postens håll: sålde jag för tidigt?"""
+    so = rv["sales"]
+    if not so["rows"]:
+        return
+    print(f"Efter försäljning (underliggande mot index åt postens håll, {C.SKIP_DAYS} handelsdagar efter säljet, * = pågår):")
+    for r in so["rows"][-12:]:
+        print(f"  {r['ts'][:10]} {short(r['ticker'])[:10]:10} {pct(r['edge'], 2):>8}{' ' if r['done'] else '*'} {r['verdict']:14} "
+              f"[{r['why']}] {cut(r['reason'], 60)}")
+    print("Per säljskäl:")
+    for g in so["by_why"]:
+        print(f"  {g['name']:18} {g['n']} st  i snitt {pct(g['edge'], 2):>8}  för tidigt {g['missed']}, rätt att sälja {g['right']}")
 
 
 def skips(rv):

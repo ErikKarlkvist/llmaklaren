@@ -4,6 +4,10 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-18
+- **"Efter försäljning" i `q.py eval`** (`bot/review.py`, `q.py`). Varje försäljning mäts mot vad underliggande gjorde mot index de tre handelsdagarna efter, åt postens håll och per säljskäl (stopp, vinstskydd, mål, villkor, eget beslut). Översikten får raden "Sålt", och veckoreflektionen i `docs/molnrunda.md` frågar "Sålde jag för tidigt?". Varför: de avstådda affärerna gick +2,8 % mot index medan de tagna gick −0,5 %, och det fanns inget sätt att se om felet låg i utgången. Första mätningen: 21 försäljningar, 12 för tidiga, i snitt +2,0 % efter säljet.
+- **Veckoreflektion 2026-V51** (`docs/veckoreflektioner/2026-V51.md`). Inga nya riskregler, eftersom underlaget är för litet. Vinstskyddet för derivat ska prövas igen när minst 10 vinstskydd är mätta. Till Termys strategi: säljnivåer med avstånd i stället för på dagens botten.
+
 ## 2026-12-15
 - **Fritz och Tessa fastnar inte i "Kollar marknaden"** (`trade.py`, `bot/hours.py`, `bot/bots.py`, `report.py`, `dashboard/index.html`). Botens "nästa koll" räknas nu på när panelen kan visa nya repliker: Termys första runda efter botens egen nästa runda (`rounds` per bot, `hours.next_publish`). Panelen väntar dessutom bara när datan är äldre än kollen (`generated_at` i data.json), annars visar den de gamla replikerna. Varför: "nästa koll" räknades på Termys schema för alla. Fritz skriver 10:00 och fick 12:45, men hans repliker publiceras först av Termys runda 12:45, och då hade tiden redan passerat. Tessa, som kör en gång om dagen, väntade nästan ett dygn.
 
