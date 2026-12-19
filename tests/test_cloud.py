@@ -13,6 +13,7 @@ import pytest
 import q
 import report
 import tick
+import trade
 from bot import cloud, config as C, ledger as L, lock, store
 from conftest import allow_local_network
 
@@ -112,6 +113,7 @@ def test_stopp_och_makulering_skriver_om_ordrar(pg, offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     tick.main(force=True)
+    trade.exit_plan(["BOL", "--stopp", "4"])                     # stoppet är botens eget val sedan 2026-12-21
     offline["BOL.ST"] = 480.0 * (1 - C.STOP_LOSS_PCT) - 1
     tick.main(force=True)
     sells = [o for o in L.orders() if o["side"] == "SÄLJ"]
@@ -135,7 +137,7 @@ def test_q_laser_ur_molnet_och_sql_ar_skrivskyddad(pg, capsys):
     store.put_news("2026-12-02 10:00", [{"link": "https://example.com/a", "source": "MFN", "ticker": "BOL.ST", "title": "Rapport", "text": "x"}])
     q.sql("SELECT ticker, title FROM news")
     assert "BOL.ST | Rapport" in capsys.readouterr().out
-    with pytest.raises(Exception):
+    with pytest.raises(SystemExit, match="SQL-fel"):             # q.sql ger en rad i stället för en traceback
         q.sql("DELETE FROM news")
     assert store.connect().execute("SELECT count(*) FROM news").fetchone()[0] == 1
 
