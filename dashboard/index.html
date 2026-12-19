@@ -549,7 +549,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
     <section class="sub" aria-labelledby="h-review"><h3 id="h-review">Mina affärer mot index</h3><div class="panel tbl" id="review"></div></section>
   </details>
 
-  <details class="fold w" id="f-trades" open><summary><h2>Affärer · exakt vad man hade lagt på Avanza</h2></summary>
+  <details class="fold w" id="f-trades" open><summary><h2>Affärer · exakt vad man hade lagt in hos mäklaren</h2></summary>
     <div class="panel tbl" id="trades"></div>
   </details>
 
@@ -572,7 +572,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 
   </div>
 
-  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, Avanza Mini-courtage (0,25 %, min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. Inget här är investeringsråd.</p>
+  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, courtage 0,25 % (min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. Inget här är investeringsråd.</p>
 </main>
 
 <script>
@@ -825,7 +825,7 @@ function render(d) {
   $("trades").innerHTML = table([
     { h: "Tid", cls: () => "id", f: r => esc(r.ts) },
     { h: "", f: r => `<span class="tag ${r.side === "KÖP" ? "fill-ok" : "fill-danger"}">${esc(r.side)}</span> ${kindTag(r.kind)}` },
-    { h: "På Avanza", cls: () => "av", f: r => esc(r.avanza || `${r.side} ${r.qty} ${r.ticker}`) },
+    { h: "Hos mäklaren", cls: () => "av", f: r => esc(r.avanza || `${r.side} ${r.qty} ${r.ticker}`) },
     { h: "Belopp", n: 1, f: r => kr(r.gross_sek, 2) }, { h: "Avgifter", n: 1, f: r => num(Number(r.courtage_sek || 0) + Number(r.fx_fee_sek || 0)) },
     { h: "Kassa efter", n: 1, f: r => kr(r.cash_after, 2) }, { h: "Varför", cls: () => "wrap", f: r => esc(r.reason) }],
     d.trades, "Inga affärer än.");

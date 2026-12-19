@@ -66,8 +66,8 @@ SOURCES = [
      "freq": "En gång i timmen", "url": "https://apewisdom.io/api/", "note": "Tredje part, öppet API utan nyckel. Reddits eget API ger inte ut nycklar till nya appar.", "cache": "reddit.json"},
     {"name": "Wikimedia", "what": "Sidvisningar per bolag på engelska Wikipedia", "use": "Uppmärksamhetstrigger vid 3x normalt",
      "freq": "Var 6:e timme", "url": "https://wikimedia.org/api/rest_v1/", "note": "Officiellt och gratis API.", "cache": "attention.json"},
-    {"name": "Avanza", "what": "Courtage (Mini: 0,25 %, min 1 kr eller 1 USD) och valutaväxling 0,25 %", "use": "Avgifter i bokföringen",
-     "freq": "Manuellt", "url": "https://www.avanza.se/avanzabank/hem/konton/blanketter/kundavtal/Prislista_UA.pdf", "note": "Från jämförelsesajter, inte kontrollerat mot Avanzas egen prislista. Samma courtage antas för derivat.", "cache": None},
+    {"name": "Mäklaravgifter", "what": "Courtage 0,25 % (min 1 kr eller 1 USD) och valutaväxling 0,25 %", "use": "Avgifter i bokföringen",
+     "freq": "Manuellt", "url": None, "note": "Antagna avgifter i nivå med svenska nätmäklares lägsta courtageklass, inte kontrollerade mot någon mäklares prislista. Samma courtage antas för derivat.", "cache": None},
     {"name": "NYSE och Cboe", "what": "Helgdagar och halvdagar 2026–2027", "use": "Öppettider i bot/hours.py",
      "freq": "Manuellt", "url": "https://www.nyse.com/markets/hours-calendars", "note": "Stockholm 2027-11-05 obekräftad.", "cache": None},
 ]
