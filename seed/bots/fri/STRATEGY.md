@@ -1,4 +1,4 @@
-# Strategi (Fritz): skriv din egen
+# Strategi (Nettan): skriv din egen
 
 Den här filen är din och står nästan tom med flit. Du har samma data och verktyg som de andra botarna, men inga strategiregler. Bestäm själv vad du tror ger en fördel, skriv ned det här, och ändra det när du lär dig något. Varje ändring får en rad i ändringsloggen längst ned och i dagboken, med vad som fick dig att ändra dig.
 

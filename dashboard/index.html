@@ -1,8 +1,5 @@
 <title>LLMäklaren</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='5' width='60' height='54' rx='9' fill='%232b2b2b'/%3E%3Crect x='7' y='10' width='50' height='44' rx='6' fill='%23050605'/%3E%3Cpath d='M14 21h12M38 21h12' stroke='%2384e53a' stroke-width='3' stroke-linecap='round'/%3E%3Crect x='15' y='25' width='10' height='10' rx='2' fill='%2384e53a'/%3E%3Crect x='39' y='25' width='10' height='10' rx='2' fill='%2384e53a'/%3E%3Cpath d='M21 43Q32 51 43 43' fill='none' stroke='%2384e53a' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
-<!-- Till Claude i en ny session: det här är panelen för Yolobot, en papperstrading utan riktiga pengar.
-     Projektet ligger i /Users/erik/Work/stockbot. Flytta sessionen dit och läs CLAUDE.md innan du svarar.
-     Senaste data finns i den publicerade filen data.json (läs med Artifact read och path "data.json"). -->
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Press+Start+2P&family=Archivo:wdth,wght@125,500;125,600&family=Space+Grotesk:wght@500;700&display=swap">
@@ -174,9 +171,6 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .macro.run { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; } }
 .macro .n { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .macro .x { font-family: var(--font-mono); font-size: 13px; color: var(--fg); font-variant-numeric: tabular-nums; }
-.handover { font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); border-left: 2px solid var(--accent); padding: 12px; margin: 12px 0; color: var(--fg); }
-.copy { font-family: var(--font-mono); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; height: 30px; padding: 0 14px; background: var(--accent); color: var(--on-accent); border: 0; cursor: pointer; margin-right: 10px; }
-.copy:hover { opacity: 0.9; }
 #sources a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in oklch, var(--accent) 40%, transparent); }
 #sources a:hover { border-bottom-color: var(--accent); }
 /* Hopfällbara sektioner */
@@ -227,7 +221,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Hörn per tema */
-.stats, .panel, .chart, .macro, .scripts, .botbox, .say, .handover, .copy, .tabs, .md code, .pick { border-radius: var(--radius); }
+.stats, .panel, .chart, .macro, .scripts, .botbox, .say, .tabs, .md code, .pick { border-radius: var(--radius); }
 .chip, .mood, .meter, .meter i { border-radius: var(--radius-chip); }
 .tag { border-radius: calc(var(--radius) / 3); }
 .scripts, .tabs { overflow: hidden; }
@@ -432,7 +426,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 
 /* Rosé: Archivo bred, pillerknappar och vinröd nivåchip */
 [data-skin=rose] h1, [data-skin=rose] .say .meme, [data-skin=rose] .mood, [data-skin=rose] .pick button { font-stretch: 125%; font-weight: 500; letter-spacing: -0.01em; }
-[data-skin=rose] .chip.tier, [data-skin=rose] .copy { background: var(--wine); color: #fff; border-color: var(--wine); }
+[data-skin=rose] .chip.tier { background: var(--wine); color: #fff; border-color: var(--wine); }
 [data-skin=rose] .say { border-left-width: 1px; }
 [data-skin=klot] h1 { font-weight: 700; }
 
@@ -567,7 +561,6 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
       <button class="tab" role="tab" aria-selected="false" data-tab="features" id="tab-features">Önskelista</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="scripts" id="tab-scripts">Skript och regler</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="sources" id="tab-sources">Datakällor</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="handover" id="tab-handover">Ny session</button>
     </div>
     <div class="panel md journal" data-panel="journal" id="journal"></div>
     <div class="panel md" data-panel="strategy" id="strategy" hidden></div>
@@ -575,12 +568,6 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
     <div class="panel md" data-panel="features" id="features" hidden></div>
     <div data-panel="scripts" id="scripts" hidden></div>
     <div class="panel tbl" data-panel="sources" id="sources" hidden></div>
-    <div class="panel md" data-panel="handover" id="handover" hidden>
-      <p>Starta en ny Claude Code-session och klistra in texten nedan. Projektets <code>CLAUDE.md</code> innehåller resten.</p>
-      <pre class="handover" id="handover-text"></pre>
-      <button class="copy" id="copy-handover" type="button">Kopiera</button>
-      <span class="label" id="copy-status" aria-live="polite"></span>
-    </div>
   </details>
 
   </div>
@@ -827,7 +814,6 @@ function render(d) {
     { h: "Slog index", n: 1, f: r => r.measured ? `${r.beat} av ${r.measured}` : "–" }],
     [...(R.total ? [{ ...R.total, name: "Alla" }] : []), ...grp("Verktyg: ", R.by_kind), ...grp("Skäl: ", R.by_why)],
     "Inga affärer än. Varje position jämförs med index under samma tid, efter avgifter.");
-  $("handover-text").textContent = d.handover || "";
   $("sources").innerHTML = table([
     { h: "Källa", cls: () => "id", f: r => safeUrl(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name) },
     { h: "Vad", cls: () => "wrap", f: r => esc(r.what) },
@@ -872,12 +858,6 @@ document.querySelectorAll("details.fold").forEach(el => {
 const setAll = open => document.querySelectorAll("details.fold").forEach(el => { el.open = open; folds[el.id] = open; saveFolds(); });
 $("fold-all").addEventListener("click", () => setAll(false));
 $("open-all").addEventListener("click", () => setAll(true));
-
-$("copy-handover").addEventListener("click", () => {
-  const t = $("handover-text").textContent, st = $("copy-status");
-  const pick = () => { const r = document.createRange(); r.selectNodeContents($("handover-text")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); st.textContent = "Markerad, kopiera med ⌘C"; };
-  try { navigator.clipboard.writeText(t).then(() => { st.textContent = "Kopierad"; }, pick); } catch (e) { pick(); }
-});
 
 /* ---------- Layout: vyer i ett 12-kolumnsrutnät. Ordning, bredd och dolda vyer sparas per webbläsare. ---------- */
 const LAYOUT_KEY = "yolobot-layout";
@@ -1150,7 +1130,7 @@ const SKINS = [
     <rect x="46" y="96" width="108" height="5" rx="2.5" fill="${D}" opacity=".6"/>
     <rect x="54" y="42" width="92" height="52" rx="9" fill="#1a0710" ${O}/>
     <rect x="60" y="46" width="22" height="4" rx="2" fill="#fff" opacity=".12"/>`; } },
-  { id: "pixel", bot: "Fritz", botId: "fri", name: "Arkad", desc: "Fritz, LLM-boten med helt eget omdöme. 8-bitars spelfigur med pixelarmar som rör sig i hack. Mörk indigo, lila och myntgul accent.",
+  { id: "pixel", bot: "Nettan", botId: "fri", name: "Arkad", desc: "Nettan, LLM-boten med helt eget omdöme. 8-bitars spelfigur med pixelarmar som rör sig i hack. Mörk indigo, lila och myntgul accent.",
     g: { ex: [70, 110], ey: 86, ew: 20, eh: 20, erx: 0, browY: 78, mouthX: 100, mouthY: 122, mouthW: 22, sw: 6, cap: "square", tear: [78, 110], sweat: [168, 52], shRx: 0, arms: { L: [50, 172], R: [150, 172] }, base: 10, step: 22.5 }, crisp: true,
     back: p => { const m = "oklch(0.62 0.19 295)", d = "oklch(0.34 0.12 285)";
       const arm = (id, x, peace) => `<g id="${p}${id}"><rect x="${x - 5}" y="170" width="10" height="20" fill="${d}"/><rect x="${x - 5}" y="190" width="10" height="10" fill="${m}"/>

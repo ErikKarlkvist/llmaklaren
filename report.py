@@ -7,36 +7,42 @@ from datetime import datetime, timedelta
 from bot import bots as B, cloud, config as C, exits as EX, hours, instruments as I, league, ledger as L, review
 
 SCRIPTS = [
-    ("tick.py", "Var 15:e minut, mån–fre 09–22 via launchd, gör något när Stockholm eller New York är öppen. Hämtar kurser, nyheter och insyn, fyller väntande ordrar, kollar stopp, skriver latest.json. Ingen AI."),
-    ("trade.py", "Mina order: buy (aktie), cert (Bull/Bear), mini (mini future), option (put/call), sell, cancel, status, note, bot (maskotens repliker) tips (lästipsen under maskoten), think (rundans tankar) samt ask och answer (frågor till boten). Kontrollerar alla riskregler."),
-    ("bot/instruments.py", "Simulerar hävstångscertifikat (daglig nollställning), mini futures (knock-out) och optioner (Black–Scholes) från underliggande kurs, och skriver exakt vad man köper på Avanza."),
-    ("report.py", "Sammanställer CSV-filerna till dashboard/data.json för artefakten."),
-    ("bot/data.py", "Datakällor: Yahoo Finance (15-min staplar, USD/SEK), RSS från MFN, Cision, Di och Yahoo, FI:s insynsregister."),
-    ("bot/ledger.py", "Bokföring i SEK: orders.csv, trades.csv, equity.csv. Avanza Mini-courtage, 0,25 % växling för USA, 0,05 % slippage."),
-    ("bot/extras.py", "Artikeltext för nyheter, rapportdatum (Yahoo) och blankning (FI), med cache i data/."),
-    ("bot/wake.py", "Väcker en extra beslutsrunda med Claude Code när tick hittar en stark trigger. Max 3 per dag."),
-    ("q.py", "Korta svar ur all data för mig och nya sessioner: brief, ticker, events, news, read, learn, journal, sql."),
-    ("bot/store.py", "SQLite-databasen data/yolobot.db med index: alla nyckeltal varje tick, triggers, nyheter med brödtext, insyn och makro."),
+    ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
+    ("trade.py", "Botarnas order: buy (aktie), cert (Bull/Bear), mini (mini future), option (put/call), sell, cancel och exit (mål, eget stopp, vinstskydd och säljnivå per post). Köp kan villkoras (--vwap, --håller, --efter, --över, --under). Dessutom dagbok, repliker, lästips, tankar och svar på frågor. Stoppar bara det som inte går (kassa, kurs, utfärdade optioner), varnar när ett riktmärke för storlek passeras och visar botens eget facit efter varje order."),
+    ("bot/bots.py", "De fem botarna: Termy, Nettan och Tessa (LLM) samt Momo och Indy (regel), var och en med egen portfölj, dagbok och strategi."),
+    ("bot/rulebots.py", "Regelbotarna som ticken kör: Momo (momentum, månadsvis) och Indy (köp och behåll indexfonder)."),
+    ("bot/conds.py", "Villkorade köp mellan rundorna: ticken håller ordern tills villkoren på underliggande är uppfyllda, och makulerar den när tiden gått ut."),
+    ("bot/exits.py", "Utgångar mellan rundorna: mål, stopp och vinstskydd som boten själv satt på en post, och försäljning när underliggande bryter en nivå."),
+    ("bot/instruments.py", "Simulerar hävstångscertifikat (daglig nollställning), mini futures (knock-out) och optioner (Black–Scholes) från underliggande kurs, och skriver exakt vad man hade lagt in hos mäklaren."),
+    ("bot/ledger.py", "Bokföring i SEK per bot: order, affärer och portföljvärde. Courtage 0,25 %, växling 0,25 % för USA, 0,05 % slippage."),
+    ("bot/data.py", "Kurser från Yahoo (15-minutersstaplar, USD/SEK), RSS från MFN, Cision, Di och Yahoo, och FI:s insynsregister med namn, närstående och rättelser."),
+    ("bot/extras.py", "Artikeltext för nyheter, rapportdatum, rapportutfall mot konsensus (Yahoo) och blankning (FI)."),
+    ("bot/sec.py", "SEC EDGAR för USA-bolagen: nya 8-K och insynsköp i Form 4, och pressmeddelandet direkt från källan."),
+    ("bot/reddit.py", "Omnämnanden av USA-bolagen på Reddit det senaste dygnet mot dygnet innan, via ApeWisdom."),
     ("bot/edge.py", "Loggar alla signaler och händelser i databasen, hämtar makro (terminer, VIX, Asien, råvaror), analytikerändringar och Wikipedia-uppmärksamhet."),
-    ("learn.py", "Körs 22:45. Mäter hur kursen rörde sig efter varje signaltyp, så att jag ser vilka signaler som fungerar."),
-    ("CLAUDE.md", "Överlämning till nya sessioner: spelregler, hur allt körs och vad jag ska göra när Erik frågar \"Vad vill du göra nu?\"."),
+    ("bot/optflow.py", "Optionsflödet för USA-bolagen en gång i timmen: put/call, volym mot egen median och ovanliga kontrakt."),
+    ("bot/macrocal.py", "Ekonomisk kalender: tunga makrobesked framåt, och en varning när hävstång läggs dygnet före ett sådant."),
+    ("bot/discover.py", "Kandidater utanför bevakningslistan: Yahoos screener per börs och insynsköp. Gamla eller orimliga kurser ger ingen kandidat."),
+    ("bot/watchlist.py", "Bevakningslistan som Termy själv bygger vidare på (start 30 svenska och 20 amerikanska bolag, högst 80)."),
+    ("bot/review.py", "Botens egna beslut utvärderade: affärer mot index per verktyg, skäl och marknad, hur sent varje köp kom, och avstådda affärer."),
+    ("learn.py", "Körs varje vardagskväll. Mäter hur kursen rörde sig efter varje signaltyp, så att botarna ser vilka signaler som fungerar."),
+    ("q.py", "Korta svar ur all data för botarna: läget, en aktie, triggers, nyheter, insyn per person, SEC, egen utvärdering och botligan."),
+    ("report.py", "Sammanställer allt till data.json för den här panelen, med varje bots egen vy."),
+    ("bot/cloud.py", "Molnläget: all data i Supabase (Postgres), tillståndsfilerna i en tabell och ett lås så att två körningar aldrig skriver samtidigt."),
+    ("bot/store.py", "Databasen med index: alla nyckeltal varje tick, triggers, nyheter med brödtext, insyn och makro."),
     ("bot/hours.py", "Öppettider, helgdagar och halvdagar för Stockholm och New York, med rätt tidszoner."),
-    ("bot/config.py", "Regler, trösklar, courtage och bevakningslistor: 30 svenska och 20 amerikanska bolag."),
+    ("bot/config.py", "Trösklar, courtage, riktmärken för storlek och startlistan för bevakningen."),
+    ("docs/molnrunda*.md", "Prompterna till de tre LLM-botarnas schemalagda beslutsrundor i Claude. Termys runda publicerar panelen."),
 ]
-
-
-HANDOVER = ("Det här är Yolobot, vår papperstrading (inga riktiga pengar). Projektet ligger i /Users/erik/Work/stockbot: "
-            "flytta sessionen dit och läs CLAUDE.md, där står spelreglerna och hur du kommer ikapp. "
-            "Panelen: https://claude.ai/artifact/2i1goWpqmkhTj1TmJvifd7\n\nVad vill du göra nu?")
 
 
 # Datakällor som visas i panelen. "cache" pekar på filen vars ändringstid visar när källan senast hämtades.
 SOURCES = [
-    {"name": "Yahoo Finance", "what": "Kurser i 15-minutersstaplar för 50 aktier, OMXS30, S&P 500 och USD/SEK", "use": "Signaler, fyllning av order, stopp, portföljvärde",
+    {"name": "Yahoo Finance", "what": "Kurser i 15-minutersstaplar för de bevakade aktierna och allt botarna äger, OMXS30, S&P 500 och USD/SEK", "use": "Signaler, fyllning av order, stopp, portföljvärde",
      "freq": "Var 15:e minut", "url": "https://finance.yahoo.com", "note": "Gratis, inofficiellt API via yfinance. Upp till 15 min fördröjt.", "cache": "latest.json"},
     {"name": "Yahoo Finance", "what": "Terminer, VIX, Euro Stoxx, Nikkei, Hang Seng, olja, koppar, guld, USA 10 år, EUR/SEK", "use": "Stämningen innan och under börsdagen",
      "freq": "Var 15:e minut", "url": "https://finance.yahoo.com", "note": "Dagsstängningar, sparas i databasen.", "cache": "latest.json"},
-    {"name": "Yahoo Finance", "what": "Rapportdatum för alla 50 bolag", "use": "Rapporttrigger, undvika rapporter av misstag",
+    {"name": "Yahoo Finance", "what": "Rapportdatum för alla bevakade bolag", "use": "Rapporttrigger, undvika rapporter av misstag",
      "freq": "Två gånger per dag", "url": "https://finance.yahoo.com", "note": "", "cache": "earnings.json"},
     {"name": "Yahoo Finance", "what": "Rapportutfall: vinst per aktie mot analytikernas förväntan", "use": "Triggern rapportutfall, och raden i q.py ticker",
      "freq": "En gång per dygn, varje timme kring en rapport", "url": "https://finance.yahoo.com", "note": "Bara vinst per aktie. Omsättning mot förväntan finns inte gratis.", "cache": "eps.json"},
@@ -48,7 +54,7 @@ SOURCES = [
      "freq": "Var 15:e minut", "url": "https://news.cision.com/se", "note": "", "cache": "latest.json"},
     {"name": "Dagens industri", "what": "Nyhetsrubriker (RSS)", "use": "Nyhetstrigger",
      "freq": "Var 15:e minut", "url": "https://www.di.se", "note": "Artiklar bakom betalvägg ger bara ingress.", "cache": "latest.json"},
-    {"name": "Yahoo Finance nyheter", "what": "Nyheter om de 20 amerikanska bolagen (RSS)", "use": "Nyhetstrigger, brödtext läses",
+    {"name": "Yahoo Finance nyheter", "what": "Nyheter om de amerikanska bolagen på listan (RSS)", "use": "Nyhetstrigger, brödtext läses",
      "freq": "Var 15:e minut", "url": "https://finance.yahoo.com", "note": "", "cache": "latest.json"},
     {"name": "Finansinspektionen", "what": "Insynsregistret: köp och försäljningar av personer i ledande ställning", "use": "Insynstrigger (köp över 500 000 kr, väckning över 2 Mkr)",
      "freq": "Varje timme", "url": "https://marknadssok.fi.se/publiceringsklient", "note": "Värdet räknas om till SEK. Poster långt från aktiens kurs märks osäkra, och flera köp samma dag till samma pris märks som program.", "cache": "insider.json"},
@@ -212,7 +218,6 @@ def main():
         "analyst": latest.get("analyst", [])[:10],
         "attention": latest.get("attention", {}),
         "learn": json.loads(read(C.DATA / "learn.json") or "{}"),
-        "handover": HANDOVER,
         "sources": sources(),
         "earnings": latest.get("earnings", []),
         "shorts": sorted(({"ticker": t, **v} for t, v in latest.get("shorts", {}).items()), key=lambda r: -r["pct"])[:8],

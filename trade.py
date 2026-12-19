@@ -16,7 +16,7 @@
   python trade.py exit TICKER [--mål 10] [--under 640] [--över 700]   sälj allt vid +10 % från inköp, eller när underliggande
                                                                       aktie bryter nivån (fylls när instrumentet går att handla)
   python trade.py exit TICKER --stopp 4 --vinstskydd på               eget stopp i procent från inköp, och vinstskydd som flyttar upp det.
-                                                                      Inget av dem är automatiskt för Termy och Fritz: sätt dem själv
+                                                                      Inget av dem är automatiskt för Termy och Nettan: sätt dem själv
   python trade.py exit TICKER clear                                   tar bort postens egna utgångar (botens grundregel gäller)
   python trade.py status
   python trade.py note "rad till dagboken"
@@ -37,7 +37,7 @@
   python trade.py answer <fråge-id> "svar"                            boten svarar på en fråga
 
   --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, tes. Samma som STOCKBOT_PORTFOLIO.
-  python trade.py --bot fri round                                     första steget i Fritz runda: härifrån stoppas trade.py
+  python trade.py --bot fri round                                     första steget i Nettans runda: härifrån stoppas trade.py
                                                                       och q.py som inte har --bot fri (i tre timmar)
   Regelbotarna (momentum, index) handlar bara själva i ticken. Bevakningslistan är gemensam och ändras bara av Termy.
 """

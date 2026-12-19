@@ -10,7 +10,7 @@ råkar gå i rätt ögonblick:
 
   - Stopp (`--stopp 4`): sälj allt när posten är nere 4 % från inköp. Vinstskydd (`--vinstskydd på|av`).
     Boten sätter dem själv per post. Saknas de gäller botens grundregel (bot/bots.py): Tessa har stopp, Termy
-    och Fritz inget automatiskt (Termys poster från före 2026-12-21 behåller sina).
+    och Nettan inget automatiskt (Termys poster från före 2026-12-21 behåller sina).
 
 Filen håller en rad per innehav: {"opened", "peak", "target", "under", "over", "stop", "trail"}. Toppen mäts vid varje tick."""
 import json

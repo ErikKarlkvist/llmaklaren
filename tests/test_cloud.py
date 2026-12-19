@@ -250,8 +250,8 @@ def test_botarna_i_molnet_far_egen_bokforing_och_rubbar_aldrig_termys_filer(pg, 
     trade.note("Termys rad")
     with B.use("fri"):
         L.add_order("ABB.ST", "KÖP", 3, "[övrigt] fri")
-        trade.note("Fritz rad")
-        cloud.push()                                             # som när en av Fritz rundor avslutas
+        trade.note("Nettan rad")
+        cloud.push()                                             # som när en av Nettans rundor avslutas
     tick.main(force=True)
     cloud.push()
     con = store.connect()
@@ -260,7 +260,7 @@ def test_botarna_i_molnet_far_egen_bokforing_och_rubbar_aldrig_termys_filer(pg, 
     names = {r[0] for r in con.execute("SELECT name FROM docs").fetchall()}
     assert {"journal.md", "bots/fri/journal.md"} <= names
     body = con.execute("SELECT body FROM docs WHERE name='journal.md'").fetchone()[0]
-    assert "Termys rad" in body and "Fritz" not in body
+    assert "Termys rad" in body and "Nettan" not in body
     trades = {(r[0], r[1]) for r in con.execute("SELECT portfolio, ticker FROM trades").fetchall()}
     assert trades == {("main", "BOL.ST"), ("fri", "ABB.ST")}
     eq = {r[0]: r[1] for r in con.execute("SELECT portfolio, count(*) FROM equity GROUP BY portfolio").fetchall()}

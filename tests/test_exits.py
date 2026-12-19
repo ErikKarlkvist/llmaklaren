@@ -182,7 +182,7 @@ def test_gamla_poster_behaller_sina_automatiska_stopp(offline, monkeypatch):
     own(offline, guard=False)
     step(offline, "BOL.ST", 455.0)                       # −5 %: det gamla stoppet på 4 %
     assert sells()[0]["reason"].startswith("Stopp")
-    with B.use("fri"):                                   # Fritz har ingen övergång: aldrig något automatiskt
+    with B.use("fri"):                                   # Nettan har ingen övergång: aldrig något automatiskt
         assert B.rule("stop", opened="2026-12-01 10:00") is None
 
 

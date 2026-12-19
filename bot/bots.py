@@ -2,7 +2,7 @@
 portfölj på 10 000 kr, med egen bokföring, dagbok, strategi, önskelista, repliker och frågor. De vet inte om varandra.
 
   main      Termy  LLM med vårt regelverk (data/STRATEGY.md). Den ursprungliga boten, data direkt i data/.
-  fri       Fritz  LLM med helt eget omdöme: bara de hårda riskspärrarna, ingen automatisk stopp, egen strategi.
+  fri       Nettan  LLM med helt eget omdöme: bara de hårda riskspärrarna, ingen automatisk stopp, egen strategi.
   tes       Tessa  LLM som läser djupt och tänker långsiktigt: en tes per innehav, en runda om dagen.
   momentum  Momo   Regel: de fem starkaste aktierna i bevakningslistan på 12-1 månader, ombalanseras månadsvis.
   index     Indy   Regel: köp och behåll 50/50 OMXS30 och S&P 500. Golvet efter avgifter som alla ska slå.
@@ -30,7 +30,7 @@ BOTS = {
              # stopp och vinstskydd är frivilliga sedan 2026-12-21 (med Erik): Termy sätter dem själv per post med
              # `trade.py exit`. Poster som öppnats före det datumet behåller de automatiska (legacy_before).
              "rules": {"stop": None, "stop_deriv": None, "trail": False, "legacy_before": "2026-12-21"}},
-    "fri": {"name": "Fritz", "kind": "llm", "risk": "valfri",
+    "fri": {"name": "Nettan", "kind": "llm", "risk": "valfri",
             "strategy": "Helt eget omdöme. Samma data, inga strategiregler, skriver sin egen strategi.",
             "rounds": ["10:00", "13:00", "16:00", "17:00", "19:00", "21:00"],
             "rules": {"stop": None, "stop_deriv": None, "trail": False}},

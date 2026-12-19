@@ -144,7 +144,7 @@ def test_varje_bot_har_sina_egna_villkor(offline, latest, stats, monkeypatch):
 
 
 def test_utgang_pa_kop_som_inte_fyllts_an(offline, latest, monkeypatch):
-    """Fritz: ett derivat som fylls måndag 15:30 stod utan utgång till nästa runda."""
+    """Nettan: ett derivat som fylls måndag 15:30 stod utan utgång till nästa runda."""
     latest({"BOL.ST": 480.0})
     offline["BOL.ST"] = 480.0
     run(monkeypatch, "cert", "bull", "BOL", "2", "700", "[rapport] test")

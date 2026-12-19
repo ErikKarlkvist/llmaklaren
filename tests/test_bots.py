@@ -19,7 +19,7 @@ def test_termy_ligger_kvar_i_data_och_de_andra_i_egna_mappar(offline):
     L.add_order("BOL.ST", "KÖP", 5, "test")
     with B.use("fri"):
         L.add_order("ABB.ST", "KÖP", 3, "[övrigt] fri")
-        trade.note("Fritz första rad")
+        trade.note("Nettan första rad")
     trade.note("Termys rad")
     tick.main(force=True)
     assert (C.DATA / "orders.csv").exists() and (C.DATA / "trades.csv").exists()
@@ -29,7 +29,7 @@ def test_termy_ligger_kvar_i_data_och_de_andra_i_egna_mappar(offline):
     with B.use("fri"):
         _, fpos = L.state()
         assert set(fpos) == {"ABB.ST"}
-    assert "Fritz" not in (C.DATA / "journal.md").read_text(encoding="utf-8")
+    assert "Nettan" not in (C.DATA / "journal.md").read_text(encoding="utf-8")
     assert "Termys" not in (C.DATA / "bots" / "fri" / "journal.md").read_text(encoding="utf-8")
     assert len(L.equity_rows()) == 1                               # en värdering per tick och bot
     for b in ("fri", "tes", "momentum", "index"):
@@ -194,7 +194,7 @@ def test_andra_botar_ser_inte_termys_innehav_i_triggers():
 
 
 def test_nasta_koll_foljer_botens_eget_schema(offline, monkeypatch):
-    """Fritz och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
+    """Nettans och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
     from datetime import datetime as real
 
     class Clock(real):
@@ -310,7 +310,7 @@ def test_ticken_bokfor_termy_aven_med_en_annan_bot_i_miljon(offline, monkeypatch
         _, pos = L.state()
         assert pos["BOL.ST"]["qty"] == 5
     with B.use("fri"):
-        assert len(L.equity_rows()) == 1                            # Fritz bokförd en gång, inte två
+        assert len(L.equity_rows()) == 1                            # Nettan bokförd en gång, inte två
 
 
 def test_rundmarkoren_stoppar_glomt_bot(monkeypatch):
@@ -379,7 +379,7 @@ def test_sql_fel_ger_en_rad_och_inte_en_traceback(offline):
 
 
 def test_indexfonderna_gar_att_kopa_utanfor_listan(offline):
-    """XACT-OMXS30.ST har elva tecken före .ST, och spärrades av ett för snävt mönster (Fritz önskelista, V51)."""
+    """XACT-OMXS30.ST har elva tecken före .ST, och spärrades av ett för snävt mönster (Nettans önskelista, V51)."""
     offline["XACT-OMXS30.ST"] = 490.0
     offline["SPYM"] = 85.0
     tick.main(force=True)

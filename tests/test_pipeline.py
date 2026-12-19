@@ -41,7 +41,7 @@ def test_report_bygger_allt_panelen_laser(offline):
     d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
     for key in ["generated", "markets", "fx", "cash", "equity", "total_return", "day_return", "month", "month_pnl",
                 "goal", "tier", "bench_se", "bench_us", "fees_paid", "positions", "trades", "pending", "equity_series",
-                "triggers", "macro", "learn", "handover", "sources", "earnings", "shorts", "movers", "rules",
+                "triggers", "macro", "learn", "sources", "earnings", "shorts", "movers", "rules",
                 "strategy_md", "features_md", "reflection_md", "journal_md", "scripts", "bot", "tips", "talk"]:
         assert key in d, key
     [p] = d["positions"]
