@@ -849,7 +849,7 @@ function render(d) {
   $("features").innerHTML = features(d.features_md);
   const r = d.rules, p = v => Math.round(v * 100) + " %";
   $("scripts").innerHTML = `<div class="scripts">${d.scripts.map(s => `<div class="script"><b>${esc(s.file)}</b><span>${esc(s.what)}</span></div>`).join("")}
-    <div class="script"><b>Riskregler</b><span>Aktier max ${p(r.max_position)} per bolag, stopp −${p(r.stop)}. Derivat max ${p(r.max_deriv)} per position på index${r.max_deriv_stock != null ? `, ${p(r.max_deriv_stock)} på en enskild aktie,` : ''} och ${p(r.max_deriv_total)} totalt, stopp −${p(r.stop_deriv)} (inte optioner). Max ${r.max_buys_week} köp per vecka, inget tak på antal innehav. Courtage ${esc(r.courtage)}, växling ${num(r.fx_fee * 100)} % i USD, slippage ${num(r.slippage * 100)} % på aktier.</span></div></div>`;
+    <div class="script"><b>Riskregler</b><span>${r.max_position != null ? `Aktier max ${p(r.max_position)} per bolag` : 'Aktier utan tak per bolag'}, ${r.stop != null ? `stopp −${p(r.stop)}` : 'stopp bara om boten sätter det själv'}. Riktmärken som varnar men inte stoppar: derivat ${p(r.max_deriv)} per position på index${r.max_deriv_stock != null ? `, ${p(r.max_deriv_stock)} på en enskild aktie,` : ''} och ${p(r.max_deriv_total)} totalt${r.stop_deriv != null ? `, stopp −${p(r.stop_deriv)} (inte optioner)` : ''}. Riktmärke ${r.max_buys_week} köp per vecka, inget tak på antal innehav. Courtage ${esc(r.courtage)}, växling ${num(r.fx_fee * 100)} % i USD, slippage ${num(r.slippage * 100)} % på aktier.</span></div></div>`;
   mascot(d);
   hotTips(d);
   talk(d);

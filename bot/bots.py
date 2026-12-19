@@ -13,7 +13,7 @@ som börjar med `trade.py --bot <id> round` och sedan ger `--bot <id>` till varj
 tick.py och report.py körs alltid som Termy (main).
 
 `rules` skriver över riskreglerna i bot/config.py för en bot. None betyder ingen automatisk stopp.
-Spärrarna för storlek (per post, derivat, köp per vecka) är desamma för alla: det är skyddsräcken, inte strategi.
+Riktmärkena för storlek (derivat, köp per vecka) är desamma för alla och är varningar, inga spärrar (2026-12-19).
 `rounds` är tiderna (svensk tid) för botens egen schemalagda molnrunda, och måste följa uppgiften i Claude. Den
 används bara till "nästa koll" i panelen. Utan `rounds` gäller Termys SCHEDULED_ROUNDS.
 """
@@ -27,7 +27,9 @@ from . import config as C
 BOTS = {
     "main": {"name": "Termy", "kind": "llm", "risk": "hög",
              "strategy": "Händelsestyrd med vårt regelverk: insyn, rapporter, relativ styrka och nyheter, med hävstång.",
-             "rules": {}},
+             # stopp och vinstskydd är frivilliga sedan 2026-12-21 (med Erik): Termy sätter dem själv per post med
+             # `trade.py exit`. Poster som öppnats före det datumet behåller de automatiska (legacy_before).
+             "rules": {"stop": None, "stop_deriv": None, "trail": False, "legacy_before": "2026-12-21"}},
     "fri": {"name": "Fritz", "kind": "llm", "risk": "valfri",
             "strategy": "Helt eget omdöme. Samma data, inga strategiregler, skriver sin egen strategi.",
             "rounds": ["10:00", "13:00", "16:00", "17:00", "19:00", "21:00"],
@@ -62,8 +64,12 @@ def rounds(bot=None):
     return BOTS.get(bot or current(), {}).get("rounds")
 
 
-def rule(key, bot=None):
+def rule(key, bot=None, opened=None):
+    """Botens regel. `opened`: när posten öppnades. En post från före botens `legacy_before` behåller de gamla
+    automatiska reglerna (DEFAULTS), så att ett innehav inte tappar sitt stopp när regeln ändras."""
     r = BOTS.get(bot or current(), {}).get("rules", {})
+    if opened and r.get("legacy_before") and opened[:10] < r["legacy_before"]:
+        return DEFAULTS[key]
     return r[key] if key in r else DEFAULTS[key]
 
 

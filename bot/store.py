@@ -6,7 +6,8 @@ Tabeller:
   signals  ts, ticker, market, last, chg, rel, vs_vwap, vol_ratio, trend5      en rad per aktie och tick
   events   id, ts, date, ticker, type, strong, price, why                      en rad per unik trigger
   news     id, ts, source, ticker, title, link, text                           matchade nyheter med brödtext
-  insider  key, published, ticker, issuer, person, role, type, volume, price, currency, value
+  insider  key, published, ticker, issuer, person, role, type, volume, price, currency, value, reporter
+           (reporter: den närstående som gjort affären, tom när personen handlat själv)
   macro    ts, symbol, last, chg
 Läs med q.py, som alltid svarar kort.
 """
@@ -28,7 +29,7 @@ CREATE INDEX IF NOT EXISTS events_type ON events(type, ts);
 CREATE TABLE IF NOT EXISTS news (id TEXT PRIMARY KEY, ts TEXT, source TEXT, ticker TEXT, title TEXT, link TEXT, text TEXT);
 CREATE INDEX IF NOT EXISTS news_ticker ON news(ticker, ts);
 CREATE TABLE IF NOT EXISTS insider (key TEXT PRIMARY KEY, published TEXT, ticker TEXT, issuer TEXT, person TEXT,
-    role TEXT, type TEXT, volume REAL, price REAL, currency TEXT, value REAL);
+    role TEXT, type TEXT, volume REAL, price REAL, currency TEXT, value REAL, reporter TEXT);
 CREATE INDEX IF NOT EXISTS insider_ticker ON insider(ticker, published);
 CREATE TABLE IF NOT EXISTS macro (ts TEXT, symbol TEXT, last REAL, chg REAL, PRIMARY KEY (symbol, ts)) WITHOUT ROWID;
 """
@@ -41,6 +42,8 @@ def connect():
     con = sqlite3.connect(DB, timeout=30)
     con.row_factory = sqlite3.Row
     con.executescript(SCHEMA)
+    if "reporter" not in {r[1] for r in con.execute("PRAGMA table_info(insider)")}:     # databas från före 2026-12-19
+        con.execute("ALTER TABLE insider ADD COLUMN reporter TEXT")
     return con
 
 
@@ -67,7 +70,7 @@ def put_events(rows):
         con.executemany(
             "INSERT OR IGNORE INTO events (ts, date, ticker, type, strong, price, why, key) VALUES (?,?,?,?,?,?,?,?)",
             [(r["ts"], r["date"], r["ticker"], r["type"], r["strong"], r["price"], r["why"],
-              "" if r["type"] in CONTINUOUS else r["why"][:60]) for r in rows])
+              event_key(r["type"], r["why"])) for r in rows])
         return con.total_changes - before
 
 
@@ -98,25 +101,71 @@ def _insider_key(r):
     return f"{r['published']}|{r['person']}|{r['type']}|{r['volume']}|{r['price']}"
 
 
+_REPORTER = None
+INSIDER_COLS = ("key", "published", "ticker", "issuer", "person", "role", "type", "volume", "price", "currency", "value")
+
+
+def _has_reporter(con) -> bool:
+    """Kolumnen reporter kom 2026-12-19. I molnet finns den först när migrationen körts (`python -m bot.cloud init`):
+    till dess sparas och läses posterna utan den, så att ticken aldrig faller på ordningen mellan kod och databas."""
+    global _REPORTER
+    if _REPORTER is None or (not _REPORTER and cloud.enabled()):
+        try:
+            con.execute("SELECT reporter FROM insider LIMIT 1").fetchall()
+            _REPORTER = True
+        except Exception:
+            _REPORTER = False
+    return _REPORTER
+
+
 def put_insider(rows):
-    """Nya poster sparas. En post som FI makulerat tas bort, så att den inte räknas i kluster eller historik."""
-    gone = [r for r in rows if "makulerad" in (r.get("status") or "").lower()]
+    """Nya poster sparas. En post som FI makulerat eller reviderat (ersatt av en rättelse) tas bort, så att den inte
+    räknas i kluster eller historik."""
+    from .data import insider_void
+    gone = [r for r in rows if insider_void(r)]
+    with connect() as con:
+        ok = _has_reporter(con)
+    cols = INSIDER_COLS + (("reporter",) if ok else ())
     with connect() as con:
         for r in gone:
             con.execute("DELETE FROM insider WHERE key=?", (_insider_key(r),))
         con.executemany(
-            "INSERT OR IGNORE INTO insider VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+            f"INSERT OR IGNORE INTO insider ({', '.join(cols)}) VALUES ({', '.join('?' * len(cols))})",
             [(_insider_key(r), r["published"], r["ticker"], r["issuer"], r["person"], r["role"], r["type"], r["volume"],
-              r["price"], r["currency"], r["value"]) for r in rows if r not in gone])
+              r["price"], r["currency"], r["value"]) + ((r.get("reporter") or "",) if ok else ())
+             for r in rows if r not in gone])
 
 
-def recent_insider(days: int) -> list[dict]:
+def recent_insider(days: int, ticker: str | None = None) -> list[dict]:
     from datetime import datetime, timedelta
     since = (datetime.now(C.TZ) - timedelta(days=days)).strftime("%Y-%m-%d")
     with connect() as con:
-        return [dict(r) | {"status": ""} for r in con.execute(
-            "SELECT published, ticker, issuer, person, role, type, volume, price, currency, value FROM insider "
-            "WHERE published >= ? ORDER BY published", (since,))]
+        ok = _has_reporter(con)
+    with connect() as con:
+        sql = ("SELECT published, ticker, issuer, person, role, type, volume, price, currency, value"
+               + (", reporter" if ok else "") + " FROM insider WHERE published >= ?")
+        args = [since]
+        if ticker:
+            sql += " AND ticker = ?"
+            args.append(ticker)
+        return [{**dict(r), "reporter": (dict(r).get("reporter") or ""), "status": ""}
+                for r in con.execute(sql + " ORDER BY published", args)]
+
+
+def first_seen(types, days: int = 14) -> dict:
+    """Första dagen varje diskret trigger av de här typerna loggades: {(ticker, nyckel): datum}. Nyckeln är densamma
+    som put_events använder, så en insynspost som FI visar i flera dagar går att känna igen som redan sedd."""
+    from datetime import datetime, timedelta
+    since = (datetime.now(C.TZ) - timedelta(days=days)).strftime("%Y-%m-%d")
+    types = list(types)
+    with connect() as con:
+        rows = con.execute(f"SELECT ticker, key, min(date) FROM events WHERE date >= ? AND type IN ({','.join('?' * len(types))}) "
+                           "GROUP BY ticker, key", [since, *types]).fetchall()
+    return {(r[0], r[1]): r[2] for r in rows}
+
+
+def event_key(typ: str, why: str) -> str:
+    return "" if typ in CONTINUOUS else why[:60]
 
 
 def put_macro(ts, macro):

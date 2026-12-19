@@ -9,11 +9,13 @@ import trade
 from bot import config as C, exits as EX, hours, ledger as L
 
 
-def own(offline, tk="BOL.ST", px=480.0, qty=5):
+def own(offline, tk="BOL.ST", px=480.0, qty=5, guard=True):
     offline[tk] = px
     L.add_order(tk, "KÖP", qty, "test")
     tick.main(force=True)
     assert L.state()[1][tk]["qty"] == qty
+    if guard:                                            # stopp och vinstskydd är botens eget val per post
+        trade.exit_plan([tk, "--stopp", "4", "--vinstskydd", "på"])
 
 
 def sells():
@@ -95,11 +97,12 @@ def test_over_for_en_bear(offline):
     (["BOL", "--under", "490"], "skulle sälja direkt"),
     (["BOL", "--över", "470"], "skulle sälja direkt"),
     (["BOL", "--mål", "tio"], "förstår inte"),
-    (["BOL", "--stopp", "3"], "förstår inte"),
+    (["BOL", "--stopp", "150"], "procent från inköp"),
+    (["BOL", "--vinstskydd", "kanske"], "på eller av"),
     (["BOL", "--mål"], "Använd"),
 ])
 def test_exit_stoppas(offline, args, msg):
-    own(offline)
+    own(offline, guard=False)
     with pytest.raises(SystemExit, match=msg):
         trade.exit_plan(args)
     assert not any(k in EX.load().get("BOL.ST", {}) for k in EX.KEYS)
@@ -138,3 +141,56 @@ def test_rapporten_visar_gallande_stopp_och_mal(offline):
     report.main()
     [p] = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))["positions"]
     assert p["target"] == 0.12 and p["stop"] > p["avg"]  # vinstskyddet ligger över inköp
+
+
+# --- stopp och vinstskydd är frivilliga (2026-12-21) ---------------------------------------------------
+
+def test_termy_har_inget_stopp_som_han_inte_satt_sjalv(offline):
+    own(offline, guard=False)
+    step(offline, "BOL.ST", 520.0)                       # +8 %, sedan hela vägen ned: inget vinstskydd, inget stopp
+    step(offline, "BOL.ST", 400.0)
+    assert not sells()
+    p = L.state()[1]["BOL.ST"]
+    assert EX.stop_level(EX.load()["BOL.ST"], p) is None and EX.describe(EX.load()["BOL.ST"], p, "BOL.ST") == "inget stopp"
+
+
+def test_eget_stopp_utan_vinstskydd(offline):
+    own(offline, guard=False)
+    trade.exit_plan(["BOL", "--stopp", "6"])
+    step(offline, "BOL.ST", 520.0)
+    step(offline, "BOL.ST", 470.0)                       # föll tillbaka från toppen, men bara −2 % från inköp
+    assert not sells()
+    step(offline, "BOL.ST", 450.0)                       # −6,3 %
+    assert sells()[0]["reason"].startswith("Stopp") and "-6%" in sells()[0]["reason"]
+
+
+def test_vinstskydd_gar_att_sla_av_och_clear_tar_bort_allt(offline):
+    own(offline)
+    trade.exit_plan(["BOL", "--vinstskydd", "av"])
+    step(offline, "BOL.ST", 520.0)
+    step(offline, "BOL.ST", 490.0)                       # med vinstskydd hade den sålts vid ca 500
+    assert not sells()
+    trade.exit_plan(["BOL", "clear"])
+    step(offline, "BOL.ST", 400.0)
+    assert not sells()
+
+
+def test_gamla_poster_behaller_sina_automatiska_stopp(offline, monkeypatch):
+    """Innehav från före brytdatumet tappar inte stoppet när regeln ändras."""
+    from bot import bots as B
+    monkeypatch.setitem(B.BOTS["main"]["rules"], "legacy_before", "9999-01-01")
+    own(offline, guard=False)
+    step(offline, "BOL.ST", 455.0)                       # −5 %: det gamla stoppet på 4 %
+    assert sells()[0]["reason"].startswith("Stopp")
+    with B.use("fri"):                                   # Fritz har ingen övergång: aldrig något automatiskt
+        assert B.rule("stop", opened="2026-12-01 10:00") is None
+
+
+def test_stopp_gar_att_satta_pa_kop_som_vantar(offline):
+    offline["BOL.ST"] = 480.0
+    L.add_order("BOL.ST", "KÖP", 5, "test")
+    trade.exit_plan(["BOL", "--stopp", "3", "--vinstskydd", "på"])
+    assert EX.own_text(EX.load()["BOL.ST"]) == "stopp −3%, vinstskydd på"
+    tick.main(force=True)
+    step(offline, "BOL.ST", 464.0)                       # −3,4 %
+    assert sells()[0]["reason"].startswith("Stopp")

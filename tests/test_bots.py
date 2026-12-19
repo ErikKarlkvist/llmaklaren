@@ -59,13 +59,16 @@ def test_botarna_far_sin_egen_startstrategi():
     assert C.STRATEGY.now() == main and (not main.exists() or "Tessa" not in main.read_text(encoding="utf-8"))
 
 
-def test_fritz_har_ingen_automatisk_stopp_men_termy_har(offline):
+def test_varken_fritz_eller_termy_har_automatisk_stopp_men_ett_eget_galler(offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     with B.use("fri"):
         L.add_order("BOL.ST", "KÖP", 5, "[övrigt] test")
     tick.main(force=True)
     offline["BOL.ST"] = 480.0 * 0.85                                # −15 %
+    tick.main(force=True)
+    assert not any(o["side"] == "SÄLJ" for o in L.orders())          # inget automatiskt sedan 2026-12-21
+    trade.exit_plan(["BOL", "--stopp", "10"])                       # Termy sätter ett eget: bara hans post säljs
     tick.main(force=True)
     assert any(o["reason"].startswith("Stopp") for o in L.orders())
     with B.use("fri"):

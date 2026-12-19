@@ -19,7 +19,7 @@ Fem botar tävlar mot varandra, var och en med en papperportfölj på 10 000 kr 
 
 | Id | Bot | Typ | Strategi | Körs av |
 |---|---|---|---|---|
-| `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång | Beslutsrundan (som förut) |
+| `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång, stopp och vinstskydd bara där han själv sätter dem (sedan 2026-12-21) | Beslutsrundan (som förut) |
 | `fri` | Fritz | LLM | Helt eget omdöme, bara de hårda spärrarna, ingen automatisk stopp, skriver sin egen strategi | Egen molnrunda, `docs/molnrunda-fri.md` |
 | `tes` | Tessa | LLM | Läser djupt, en tes per innehav, veckor till månader, stopp 10 % | Egen molnrunda en gång om dagen, `docs/molnrunda-tes.md` |
 | `momentum` | Momo | Regel | Topp 5 på 12-1 månader över 200-dagarssnittet, trendfilter per börs, månadsvis, stopp 15 % | Ticken (`bot/rulebots.py`) |
@@ -61,15 +61,17 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 **Läs aldrig `data/latest.json`, `data/yolobot.db` eller CSV-filerna rakt av.** De är till för skripten och fyller kontexten i onödan. Använd `q.py`, som alltid svarar kort:
 ```bash
 .venv/bin/python q.py                       # läget, ca 40 rader. Börja alltid här
-.venv/bin/python q.py ticker SAAB-B 10      # en aktie: kurs per dag, dagens kurva per kvart med VWAP, förhandel, händelser, nyheter, insyn, blankning, rapport
-.venv/bin/python q.py events insyn 14       # loggade triggers (typer: rörelse, volym, rörelse+volym, kandidat, förhandel, nyhet, insyn, insynskluster, insynsprogram, analytiker, uppmärksamhet, rapport, blankning, optioner)
+.venv/bin/python q.py ticker SAAB-B 10      # en aktie: kurs per dag, dagens kurva per kvart med VWAP, förhandel, händelser, nyheter, insyn (namn och närstående), blankning, rapport och rapportutfall mot konsensus
+.venv/bin/python q.py insyn "Marcus Wallenberg"   # en persons hela historik i FI:s insynsregister: per år och bolag, rutin eller ovanligt
+.venv/bin/python q.py events insyn 14       # loggade triggers (typer: rörelse, volym, rörelse+volym, kandidat, förhandel, nyhet, insyn, insynskluster, insynsprogram, analytiker, uppmärksamhet, rapport, rapportutfall, blankning, optioner, sec)
 .venv/bin/python q.py news NVDA 3           # rubriker med id
 .venv/bin/python q.py read <id>             # brödtext för en nyhet, max 4 000 tecken (hämtas vid läsningen om ticken inte hann)
 .venv/bin/python q.py journal 10            # senaste dagboksraderna
 .venv/bin/python q.py candidates            # aktier utanför listan som sticker ut, per börs (screener + insyn), med rubriker för de tre främsta
-.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg och skäl, insatsnivå per skäl, och avstådda beslut
+.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, och avstådda beslut
 .venv/bin/python q.py calendar 14           # tunga makrobesked framåt (! = Fed, KPI, jobbrapport, Riksbanken)
 .venv/bin/python q.py options NVDA          # optionsflödet i USA: put/call, volym mot egen median, ovanliga kontrakt
+.venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n
 .venv/bin/python q.py talk                  # rundans tankar och frågorna till boten med svar
 .venv/bin/python q.py sql "SELECT ..."      # egen fråga, skrivskyddad, max 50 rader
 .venv/bin/python q.py bots                  # botligan: alla botar från sin egen start mot index
@@ -85,8 +87,9 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 .venv/bin/python trade.py cert bull|bear NVDA 3 1500 "[nyhet] motivering"   # Bull/Bear X2/X3/X5, belopp i kr
 .venv/bin/python trade.py mini long|short ^OMX 5 1500 "[makro] motivering"  # mini future
 .venv/bin/python trade.py option put|call VOLV-B 310 2026-12 1 "[rapport] motivering"
+.venv/bin/python trade.py cert bull JBL 2 700 "[rapport] drift" --vwap --efter 20:30   # villkorat köp (buy, cert, mini): --vwap, --håller, --efter HH:MM, --över KURS, --under KURS, --dagar N
 .venv/bin/python trade.py sell <ticker|instrument-id> <antal|all> "motivering"
-.venv/bin/python trade.py exit [TICKER --mål 10 --under 640 --över 700 | TICKER clear]  # utgångar som ticken sköter: mål i % från inköp, säljnivå på underliggande
+.venv/bin/python trade.py exit [TICKER --mål 10 --stopp 4 --vinstskydd på --under 640 --över 700 | TICKER clear]  # utgångar som ticken sköter: mål och stopp i % från inköp, vinstskydd på|av, säljnivå på underliggande. Går att sätta på ett köp som väntar, och underliggande duger som namn
 .venv/bin/python trade.py note "dagboksrad"
 .venv/bin/python trade.py skip CRM ned "motivering"                  # avstod från en affär (upp|ned): mäts efter 3 handelsdagar i q.py eval
 .venv/bin/python trade.py watch                                    # bevakningslistan (start 30 SE + 20 US, max 80)
@@ -99,7 +102,7 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 .venv/bin/python learn.py                                           # vilka signaler fungerar
 .venv/bin/python report.py                                          # bygger dashboard/data.json
 ```
-Order fylls vid nästa tick när marknaden är öppen. `trade.py` stoppar order som bryter mot riskreglerna i `bot/config.py`.
+Order fylls vid nästa tick när marknaden är öppen. Storlekstaken i `bot/config.py` är sedan 2026-12-19 riktmärken: `trade.py` stoppar bara det som inte går (kassa, kurs), skriver en OBS-rad när ett riktmärke passeras och efter varje order en rad Minne med botens eget facit för verktyget, skälet och aktien. Ett villkorat köp prövas mot riskreglerna när det läggs, ligger kvar tills underliggande uppfyller villkoren (`--håller` är rätt sida om gårdagens stängning) och makuleras av ticken när tiden gått ut (standard idag och nästa handelsdag).
 
 ## Uppdatera panelen
 Skriv botens repliker och lästipsen (se nedan), kör `report.py`, sedan Artifact-verktyget: först `action: "read"` på URL:en ovan (krävs i en ny session), sedan publish med `url` = URL:en ovan, `file_path` = `/Users/erik/Work/stockbot/dashboard/index.html` och `files` = `{"data.json": "dashboard/data.json"}`. Grundtemat är **Ink** från yart (mörkt, raka hörn, limegrön accent, JetBrains Mono). Panelen har fem botar med var sitt tema, och att välja bot byter både data och utseende: Termy (Terminal = Ink, standard), Fritz (Arkad), Tessa (Rymd), Momo (Rosé) och Indy (Valv). Temana är CSS-variabler på `[data-skin=terminal|pixel|klot|rose|valv]` med samma namn som Ink-variablerna. Använd bara variabler, aldrig hårdkodade färger, när panelen ändras, och kontrollera alla fem teman. Panelen är ett rutnät av widgets (`details.fold.w` i `#board`, 12 kolumner). Besökaren flyttar en vy genom att dra i ⠿ (eller i rubriken med mus), ändrar bredd genom att dra i högerkanten (fäster på 1/3, 1/2, 2/3, 1/1) och slår av och på vyer i menyn "Inställningar" i statusraden (där finns också börsstatus, USD/SEK och val av bot). Allt sparas i webbläsaren. En ny del behöver ett id i `W_ORDER` och `W_DEF`. Smala widgets staplar tabeller som kort via container queries, så att ingen data klipps.
@@ -150,26 +153,29 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `trade.py` | Order, dagbok, repliker, lästips, tankar och frågor till boten, med riskkontroller |
 | `schedule.py` | Lägger in tick och learn i launchd (`install`, `uninstall`, `status`) |
 | `report.py` | Bygger `dashboard/data.json`, med `day_return` och botens repliker (`bot`) |
-| `learn.py` | Mäter vad som hände efter varje signaltyp |
+| `learn.py` | Mäter vad som hände efter varje signaltyp. En händelse vars kurs ligger mer än 50 % från aktiens stängning samma dag är ett datafel och mäts inte |
 | `bot/config.py` | Regler, courtage, trösklar, startlistan (30 SE + 20 US) och gränser för bevakningslistan |
 | `bot/watchlist.py` | Bevakningslistan som boten själv ändrar (`data/watchlist.json`) |
-| `bot/discover.py` | Kandidater utanför listan (`data/candidates.json`): Yahoos screener med egna platser per börs, omsökt varje tick medan börsen är öppen (annars var 3:e timme), och insynsköp. En obevakad aktie som rör sig minst 8 % mot index på minst dubbel volym blir triggertypen `kandidat` och läggs på bevakning på prov, högst 2 per dag (`CAND_*` i `bot/config.py`). Efter 5 dagar utan händelser föreslår `q.py` borttag |
+| `bot/discover.py` | Kandidater utanför listan (`data/candidates.json`): Yahoos screener med egna platser per börs, omsökt varje tick medan börsen är öppen (annars var 3:e timme), och insynsköp. Insynsköpen bakom en kandidat sparas i tabellen `insider`. En kurs som inte är från senaste handelsdagen, eller som ligger mer än 10 % från aktiens egna staplar, ger ingen kandidat (`CAND_PRICE_BAND`). En obevakad aktie som rör sig minst 8 % mot index på minst dubbel volym blir triggertypen `kandidat` och läggs på bevakning på prov, högst 2 per dag (`CAND_*` i `bot/config.py`). Efter 5 dagar utan händelser föreslår `q.py` borttag |
 | `bot/hours.py` | Öppettider och helgdagar, båda börserna |
-| `bot/data.py` | Yahoo-kurser, RSS (MFN, Cision, Di, Yahoo), FI:s insynsregister. MFN matchas på bolaget i länken när rubriken saknar namnet. Rubriker med ett annat bolags namn spärras per aktie (`NEWS_EXCLUDE`, t.ex. Volvo Cars för VOLV-B), och en nyhet där bolaget inte står bland rubrikens första fem ord blir "nämns bara" och aldrig stark. Insynsposter räknas om till SEK, märks "osäker" när priset ligger mer än 15 % från aktiens kurs (ingen trigger) och "program" när minst tre personer köpt samma dag till samma pris (triggertypen `insynsprogram`, aldrig stark). Minst tre personer med nettoköp i samma bolag på sju dagar ger triggertypen `insynskluster`, bara den dag klustret bildas eller växer (`INSIDER_*` i `bot/config.py`). Triggertexten bär postens egen valuta så att den inte ändras med växelkursen, och poster som FI makulerat tas bort ur databasen. `rel5` i signalerna är fem dagar mot index. Förhandelskurs i USA för innehavens underliggande (`fetch_premarket`, triggertypen `förhandel` vid minst 3 %), och rubriker för enskilda aktier (`fetch_ticker_news`, `fetch_company_releases`) |
-| `bot/extras.py` | Artikeltext, rapportdatum, FI:s blankningsregister |
+| `bot/data.py` | Yahoo-kurser, RSS (MFN, Cision, Di, Yahoo), FI:s insynsregister. MFN matchas på bolaget i länken när rubriken saknar namnet. Rubriker med ett annat bolags namn spärras per aktie (`NEWS_EXCLUDE`, t.ex. Volvo Cars för VOLV-B), och en nyhet där bolaget inte står bland rubrikens första fem ord blir "nämns bara" och aldrig stark. Insynsposter räknas om till SEK, märks "osäker" när priset ligger mer än 15 % från aktiens kurs (ingen trigger) och "program" när minst tre personer köpt samma dag till samma pris (triggertypen `insynsprogram`, aldrig stark). Minst tre personer med nettoköp i samma bolag på sju dagar ger triggertypen `insynskluster`, bara den dag klustret bildas eller växer (`INSIDER_*` i `bot/config.py`). Triggertexten bär postens egen valuta så att den inte ändras med växelkursen, säger vem som köpt och om det gjorts av en närstående (kolumnen `reporter`), och går bara den dag posten först syns. Poster som FI makulerat eller reviderat (ersatt av en rättelse) tas bort ur databasen. `rel5` i signalerna är fem dagar mot index. Förhandelskurs i USA för innehavens underliggande (`fetch_premarket`, triggertypen `förhandel` vid minst 3 %), och rubriker för enskilda aktier (`fetch_ticker_news`, `fetch_company_releases`) |
+| `bot/extras.py` | Artikeltext, rapportdatum, FI:s blankningsregister, och rapportutfall mot konsensus (vinst per aktie från Yahoo, `data/eps.json`, triggertypen `rapportutfall` den dag utfallet kommer) |
 | `q.py` | Korta svar ur all data, se ovan |
 | `tests/`, `pytest.ini` | Testerna, se Tester |
 | `bot/store.py` | SQLite-lagret: signals, events, news, insider, macro |
 | `bot/rotate.py` | Månadsrotation av dagbok och loggar |
 | `bot/edge.py` | Historiklogg, makro, analytikerändringar, Wikipedia-uppmärksamhet |
-| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, och insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index) |
+| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index), samma uppdelning per marknad, och hur långt aktien redan gått åt affärens håll när varje köp fylldes |
 | `bot/macrocal.py` | Ekonomisk kalender från Yahoo, två gånger per dag (`data/econ.json`). `trade.py` varnar för hävstång dygnet före ett tungt besked |
+| `bot/sec.py` | SEC EDGAR för USA-bolagen på listan, en gång i timmen (`data/sec.json`): nya 8-K blir triggertypen `sec`, köp på öppna marknaden i Form 4 över `SEC_BUY_MIN_USD` blir `insyn`. `q.py sec TICKER` listar dem och `q.py sec TICKER N` läser pressmeddelandet i en 8-K. Kontaktuppgiften i User-Agent läses från `STOCKBOT_SEC_UA` (GitHub-hemlighet) eller filen `~/.config/stockbot/sec_ua` (utanför repot, aldrig i kod eller data). Utan den görs inga anrop |
+| `bot/reddit.py` | Omnämnanden av USA-bolagen på Reddit, en gång i timmen, från ApeWisdoms öppna API utan nyckel (`data/reddit.json`): senaste dygnet mot dygnet innan. Triggertypen `uppmärksamhet` vid minst 20 omnämnanden och 3x dygnet innan (`REDDIT_*` i `bot/config.py`). Högst 5 sidor per timme, och det sparade används om tjänsten inte svarar |
 | `bot/optflow.py` | Optionsflöde för USA-bolagen, en gång i timmen (`data/optflow.json`, dagssummor i databasen). Triggertypen `optioner` |
 | `bot/instruments.py` | Simulering av certifikat, mini futures och optioner, och Avanza-texter. Minis får paritet (1, 10, 100 …) så att en enhet kostar högst 200 kr, och `trade.py` avvisar direkt ett belopp som inte räcker till en enhet |
 | `bot/ledger.py` | Bokföring i SEK med courtage och växlingsavgift |
 | `bot/wake.py` | Extra beslutsrunda vid stark trigger, och frågeläget för `trade.py ask`. Startar den inte (t.ex. ej inloggad) varnar `q.py` och kvoten räknas inte av |
 | `bot/cloud.py` | Molnläge: Postgres i stället för SQLite och CSV, filerna i tabellen `docs`, lås i databasen. `init`, `migrate`, `status` |
-| `bot/exits.py` | Utgångar mellan rundorna (`data/exits.json`): vinstskydd som flyttar upp stoppet när en post varit uppe 4 % (derivat 10 %) och behåller halva toppvinsten (`TRAIL_*` i `bot/config.py`), mål per post och villkorad försäljning på underliggande nivå (`trade.py exit`). Säljskälen börjar med Vinstskydd, Mål eller Villkor |
+| `bot/exits.py` | Utgångar mellan rundorna (`data/exits.json`). Stopp och vinstskydd per post är botens eget val (`trade.py exit --stopp`, `--vinstskydd`), annars gäller botens grundregel i `bot/bots.py` (Termy och Fritz inget, Tessa 10 %; Termys poster från före `legacy_before` behåller de gamla automatiska). Vinstskydd som flyttar upp stoppet när en post varit uppe 4 % (derivat 10 %) och behåller halva toppvinsten (`TRAIL_*` i `bot/config.py`), mål per post och villkorad försäljning på underliggande nivå (`trade.py exit`). Säljskälen börjar med Vinstskydd, Mål eller Villkor |
+| `bot/conds.py` | Villkorade köp mellan rundorna (`data/conds.json`, per bot): ticken håller ordern tills villkoren på underliggande är uppfyllda och instrumentet går att handla, och makulerar den när sista dagen passerat |
 | `bot/lock.py` | Lås så att två tickar eller en tick och `trade.py` aldrig skriver order samtidigt |
 | `bot/bots.py` | Botarna: id, namn, strategi och riskregler per bot, `use()` och `--bot` |
 | `bot/rulebots.py` | Regelbotarna Momo och Indy, som ticken kör (tillståndet i `data/bots/<id>/rules.json`) |

@@ -6,6 +6,7 @@
   python q.py events [typ] [dagar] [--strong]   loggade triggers, t.ex. "q.py events insyn 14"
   python q.py news [TICKER] [dagar]             nyhetsrubriker med id
   python q.py read ID              brödtexten för en nyhet (max 4 000 tecken)
+  python q.py insyn "Namn"         en persons hela historik i FI:s insynsregister: per år och bolag, rutin eller ovanligt
   python q.py learn                vad varje signaltyp gav hittills
   python q.py candidates           aktier utanför bevakningslistan som sticker ut (screener + insyn)
   python q.py journal [antal]      senaste dagboksraderna (standard 5)
@@ -27,7 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, config as C, exits as EX, hours, instruments as I, ledger as L, macrocal as MC, optflow as OF, review, store, wake
+from bot import bots as B, cloud, conds as CO, config as C, exits as EX, hours, instruments as I, ledger as L, macrocal as MC, optflow as OF, reddit as RD, review, sec as SEC, store, wake
 
 MAX_TEXT = 4000
 MIN_TEXT = 300                          # kortare sparad text än så: hämta artikeln på nytt vid läsning
@@ -130,9 +131,14 @@ def brief():
             ex += f" · FÖRHANDEL {short(und)} {pm['price']:.2f} ({pct(pm['chg'])} mot gårdagens stängning, {pm['ts'][11:]})"
         out.append(f"  innehav {short(t)} [{p['kind']}] {p['qty']} st inköp {p['avg_local']:.2f} nu {px:.2f} ({pct(px / p['avg_local'] - 1)})"
                    + (f" · {ex.lstrip(' ·')}" if ex else ""))
+    conds = CO.load()
     for o in L.orders():
         if o["status"] == "väntar":
-            out.append(f"  väntar {o['id']} {o['side']} {short(o['ticker'])} {o['amount'] or o['qty']} · {cut(o['reason'], 60)}")
+            cond = f" · villkor: {CO.describe(conds[o['id']])}" if o["id"] in conds else ""
+            plan = plans.get(o["ticker"]) or {}
+            ex = EX.own_text(plan) if o["side"] == "KÖP" else ""
+            out.append(f"  väntar {o['id']} {o['side']} {short(o['ticker'])} {o['amount'] or o['qty']}{cond}"
+                       + (f" · utgång satt: {ex}" if ex else "") + f" · {cut(o['reason'], 60)}")
     mac = d.get("macro", {})
     if mac:
         out.append("Makro: " + " · ".join(f"{v['name'].split(' (')[0]} {pct(v['chg'])}" for k, v in mac.items()
@@ -153,7 +159,8 @@ def brief():
         out += [f"  {n['id']} {short(n['ticker'])} [{n['source']}] {cut(n['title'], 90)}" for n in news]
     ins = d.get("insider", [])[:3]
     if ins:
-        out.append("Insynsköp: " + " · ".join(f"{short(i['ticker'])} {i['role']} {i['value']:,.0f} {i['currency']}".replace(",", " ")
+        out.append("Insynsköp: " + " · ".join(f"{short(i['ticker'])} {cut(i.get('person') or i['role'], 30)} {i['value']:,.0f} {i['currency']}".replace(",", " ")
+                                          + (" (via närstående)" if i.get("via") else "")
                                           + (f" ({i['flag']})" if i.get("flag") else "") for i in ins))
     if d.get("earnings"):
         out.append("Rapporter: " + " · ".join(f"{short(e['ticker'])} {e['date']}" for e in d["earnings"]))
@@ -181,6 +188,10 @@ def brief():
     att = [f"{short(t)} {v['ratio']}x" for t, v in d.get("attention", {}).items() if v["ratio"] >= 2]
     if att:
         out.append("Wikipedia-uppmärksamhet: " + " · ".join(att))
+    rd = [f"{short(t)} {v['n']} ({v['ratio']:g}x)" for t, v in (d.get("reddit") or {}).get("tickers", {}).items()
+          if v["n"] >= C.REDDIT_MIN and v["ratio"] >= 1.5]
+    if rd:
+        out.append("Reddit senaste dygnet (omnämnanden, mot dygnet innan): " + " · ".join(rd[:6]))
     lj = json.loads((C.DATA / "learn.json").read_text(encoding="utf-8")) if (C.DATA / "learn.json").exists() else {}
     good = [t for t in lj.get("types", []) if (t.get("1d") or {}).get("n", 0) >= 5]
     if good:
@@ -256,17 +267,98 @@ def ticker(t, days=5):
         print(f"  händelse {e['ts']} [{e['type']}] {cut(neutral(e['why']), 90)}")
     for n in con.execute("SELECT id, ts, source, title FROM news WHERE ticker=? ORDER BY ts DESC LIMIT 5", (t,)):
         print(f"  nyhet {n['id']} {n['ts']} [{n['source']}] {cut(n['title'], 80)}")
-    for i in con.execute("SELECT published, role, type, value, currency FROM insider WHERE ticker=? ORDER BY published DESC LIMIT 5", (t,)):
-        print(f"  insyn {i['published'][:16]} {i['role']} {i['type']} {i['value']:,.0f} {i['currency']}".replace(",", " "))
+    print("\n".join(insider_lines(store.recent_insider(max(days, 30), t))))
     d = latest()
     if t in d.get("shorts", {}):
         print(f"  blankat {d['shorts'][t]['pct']} % ({d['shorts'][t]['date']})")
     e = json.loads((C.DATA / "earnings.json").read_text(encoding="utf-8")).get(t) if (C.DATA / "earnings.json").exists() else None
     if e:
         print(f"  rapport {e}")
+    print("\n".join(eps_lines(t)), end="")
     a = json.loads((C.DATA / "attention.json").read_text(encoding="utf-8")).get(t) if (C.DATA / "attention.json").exists() else None
     if a:
         print(f"  Wikipedia igår {a['yesterday']} visningar, {a['ratio']}x normalt")
+    if C.market_of(t) == "US":
+        sl = SEC.lines(t, max(days, 30))
+        if sl:
+            print(f"  SEC (q.py sec {short(t)} N läser en 8-K):\n" + "\n".join("  " + l for l in sl[:6]))
+    r = RD.load().get("tickers", {}).get(t)
+    if r:
+        print(f"  Reddit: {RD.text(r)}")
+
+
+def eps_lines(t) -> list[str]:
+    """Senaste rapportens utfall mot konsensus, överraskningarna före den och vad som väntas nästa gång (Yahoo)."""
+    from bot import extras as X
+    try:
+        e = json.loads(X.EPS.read_text(encoding="utf-8")).get(t)
+    except (OSError, ValueError):
+        e = None
+    if not e or not (e.get("last") or e.get("next")):
+        return []
+    parts = []
+    if e.get("last"):
+        parts.append(f"{e['last']['date']}: {X.eps_text(e['last'])}")
+        hist = [f"{r['surprise']:+.1f} %".replace(".", ",") for r in e.get("hist", []) if r.get("surprise") is not None]
+        if hist:
+            parts.append("före det " + ", ".join(hist))
+    nx = e.get("next")
+    if nx:
+        parts.append(f"nästa {nx['date']}" + (f" (väntat EPS {nx['est']:.2f})".replace(".", ",") if nx.get("est") is not None else ""))
+    return ["  rapportutfall " + " · ".join(parts) + "\n"]
+
+
+def insider_lines(rows, limit=5) -> list[str]:
+    """Insynsposter hopslagna per anmälan (samma person, tidpunkt och slag: ett köp rapporteras ofta som tio delavslut),
+    nyaste först, med namn och den närstående som gjort affären."""
+    by = {}
+    for r in rows:
+        k = (r["published"][:16], r["person"], r["type"], r.get("reporter") or "", r["currency"])
+        by[k] = by.get(k, 0) + (r["value"] or 0)
+    out = []
+    for (when, person, typ, rep, cur), val in sorted(by.items(), reverse=True)[:limit]:
+        role = next((r["role"] for r in rows if r["person"] == person), "")
+        out.append(f"  insyn {when} {person} ({cut(role, 40)}){' via närstående ' + rep if rep else ''} {typ} "
+                   + f"{val:,.0f} {cur}".replace(",", " "))
+    return out
+
+
+def insyn(name):
+    """En persons hela historik i FI:s insynsregister: per år och bolag, och vilka månader köpen brukar komma."""
+    from bot import data as D
+    try:
+        rows = [r for r in D.fetch_insider_person(name) if not D.insider_void(r)]
+    except Exception as ex:
+        sys.exit(f"FI svarade inte: {ex}")
+    if not rows:
+        sys.exit(f'Inga poster för "{name}". Skriv namnet som i FI:s register (q.py ticker visar det), t.ex. q.py insyn "Marcus Wallenberg"')
+    people = sorted({r["person"] for r in rows})
+    print(f"{', '.join(people[:3])}: {len(rows)} poster {rows[-1]['published'][:10]} till {rows[0]['published'][:10]} (FI:s insynsregister)")
+    by = {}
+    for r in rows:
+        typ = r["type"].lower()
+        side = "köp" if "förvärv" in typ else "sälj" if "avyttring" in typ else None
+        if side:
+            e = by.setdefault((r["published"][:4], r["issuer"], r["currency"]), {"köp": 0, "sälj": 0, "n": 0, "months": set(), "via": set()})
+            e[side] += r["value"]
+            e["n"] += 1
+            if side == "köp" and r["value"] > 0:
+                e["months"].add(int(r["published"][5:7]))
+                if r.get("reporter"):
+                    e["via"].add(r["reporter"])
+    for (year, issuer, cur), e in sorted(by.items(), reverse=True)[:14]:
+        via = f" · via närstående {', '.join(sorted(e['via']))}" if e["via"] else ""
+        months = f" · köpmånader {', '.join(str(m) for m in sorted(e['months']))}" if e["months"] else ""
+        amounts = f"köp {e['köp']:>13,.0f} sälj {e['sälj']:>13,.0f}".replace(",", " ")
+        print(f"  {year} {cut(issuer, 28):28} {amounts} {cur} ({e['n']} poster){months}{via}")
+    buy_years = {}
+    for (year, _, _), e in by.items():
+        for m in e["months"]:
+            buy_years.setdefault(m, set()).add(year)
+    routine = [f"månad {m}: {', '.join(sorted(ys))}" for m, ys in sorted(buy_years.items()) if len(ys) >= 3]
+    print("Köp samma månad minst tre olika år (rutin?): " + (" · ".join(routine) if routine else "nej"))
+    print("Senaste:")
+    print("\n".join(insider_lines(rows, 6)))
 
 
 def events(typ=None, days=7, strong=False):
@@ -296,6 +388,23 @@ def news(t=None, days=2):
         args.append(t)
     for n in con.execute(sql + " ORDER BY ts DESC LIMIT 20", args):
         print(f"  {n['id']} {n['ts']} {short(n['ticker'])} [{n['source']}] {cut(n['title'], 90)}")
+
+
+def sec_cmd(t, n=0):
+    """q.py sec NVDA: bolagets 8-K och Form 4 i 45 dagar. q.py sec NVDA 2: pressmeddelandet i rad 2."""
+    if not t:
+        sys.exit("Använd: q.py sec TICKER [N]")
+    rows = SEC.recent(t, 45)
+    if not rows:
+        print(f"Inga 8-K eller Form 4 för {t} de senaste 45 dagarna" + ("" if SEC.agent() else " (ingen kontaktuppgift till SEC är satt, så inget hämtas)"))
+        return
+    if not n:
+        print(f"{t} hos SEC, nyaste först:\n" + "\n".join(SEC.lines(t, 45)))
+        return
+    if not 1 <= n <= len(rows) or rows[n - 1]["form"] != "8-K":
+        sys.exit(f"Nej: rad {n} är ingen 8-K")
+    print(f"{t} 8-K {rows[n - 1]['date']}: {SEC.items_text(rows[n - 1]['items'])}\n")
+    print(SEC.press_release(rows[n - 1]))
 
 
 def read(nid):
@@ -338,6 +447,8 @@ def candidates():
     con = store.connect()
     for c in [c for c in cands if "chg" not in c]:
         print(f"  {c.get('ticker') or '(ingen ticker)':12} {cut(c['name'], 30):30} {c['why']}")
+        for p in c.get("people", []):           # vem som köpt: posterna ligger också i tabellen insider (q.py ticker)
+            print(f"      {cut(p['who'], 90)} {p['kr']:,.0f} kr netto".replace(",", " "))
     for m in C.MARKETS:
         rows = [c for c in cands if "chg" in c and c["market"] == m]
         if not rows:
@@ -386,8 +497,33 @@ def evaluate():
         for g in rv[key]:
             lvl = f"  nivå {g['level']}: insats upp till {g['size']:.0%}" if "level" in g else ""
             print(f"  {g['name']:18} {g['n']} st  {g['pnl']:+8.0f} kr  alfa i snitt {pct(g['alpha'], 2):>8}  slog index {g['beat']} av {g['measured']}{lvl}")
+    print("Per marknad (verktyg och skäl inom varje börs):")
+    for m in rv["by_market"]:
+        print(f"  {m['name']:18} {m['n']} st  {m['pnl']:+8.0f} kr  alfa i snitt {pct(m['alpha'], 2):>8}  slog index {m['beat']} av {m['measured']}")
+        for g in m["by_kind"] + m["by_why"]:
+            print(f"    {g['name']:18} {g['n']} st  {g['pnl']:+8.0f} kr  alfa i snitt {pct(g['alpha'], 2):>8}  slog index {g['beat']} av {g['measured']}")
+    try:
+        timing(review.entry_timing(rv["positions"]))
+    except Exception as ex:                       # databasen svarar inte: resten av utvärderingen gäller ändå
+        print(f"Hur sent kom jag in: kunde inte läsa nyckeltalen ({ex})")
     print("Få affärer säger lite. S&P 500 räknas i dollar, mina siffror i kronor.")
     skips(rv)
+
+
+def timing(rows):
+    """Hur sent kom jag in: hur långt aktien redan gått åt affärens håll samma dag när köpet fylldes."""
+    ts = review.timing_summary(rows)
+    if not ts:
+        return
+    print(f"Hur sent kom jag in ({ts['n']} köp med nyckeltal): aktien hade i snitt gått {pct(ts['pre'])} åt mitt håll vid köpet, "
+          f"resten av dagen gav {pct(ts['rest'])}"
+          + (f". Av dagens rörelse hade {ts['share']:.0%} redan skett (median, {ts['share_n']} dagar som slutade åt mitt håll)" if ts["share"] is not None else ""))
+    for name, g in ((f"sena köp (redan minst {review.LATE_MOVE:.0%})", ts["late"]), ("övriga", ts["early"])):
+        if g["n"]:
+            print(f"  {name:28} {g['n']} st  alfa i snitt {pct(g['alpha'], 2):>8}  slog index {g['beat']} av {g['measured']}")
+    late = sorted((r for r in rows if r.get("pre") is not None), key=lambda r: -r["pre"])[:6]
+    print("  senast in: " + " · ".join(f"{short(r['ticker'])[:14]} {pct(r['pre'])} före, {pct(r['rest'])} efter"
+                                       + (f", 5 d {pct(r['t5'])}" if r.get("t5") is not None else "") for r in late))
 
 
 def skips(rv):
@@ -403,6 +539,11 @@ def skips(rv):
     print("Per skäl:")
     for g in sk["by_why"]:
         print(f"  {g['name']:18} {g['n']} st  i snitt {pct(g['edge'], 2):>8}  missade {g['missed']}, rätt att avstå {g['right']}")
+    print("Per marknad:")
+    for m in sk.get("by_market", []):
+        print(f"  {m['name']:18} {m['n']} st  i snitt {pct(m['edge'], 2):>8}  missade {m['missed']}, rätt att avstå {m['right']}")
+        for g in m["by_why"]:
+            print(f"    {g['name']:18} {g['n']} st  i snitt {pct(g['edge'], 2):>8}  missade {g['missed']}, rätt att avstå {g['right']}")
 
 
 def calendar(days=14):
@@ -490,6 +631,10 @@ if __name__ == "__main__":
         news(t, days)
     elif cmd == "read":
         read(a[1])
+    elif cmd == "sec":
+        sec_cmd(a[1].upper() if len(a) > 1 else "", int(a[2]) if len(a) > 2 else 0)
+    elif cmd == "insyn":
+        insyn(" ".join(a[1:]))
     elif cmd == "learn":
         learn()
     elif cmd == "candidates":

@@ -117,16 +117,32 @@ def add_order(ticker, side, qty, reason, amount=""):
     return o
 
 
-def fill_pending(prices: dict[str, float], fx: dict) -> list[dict]:
+def cancel_orders(ids, note) -> int:
+    """Makulerar väntande order (t.ex. ett villkorat köp vars tid gått ut). Ger antalet."""
+    rows, n = orders(), 0
+    for o in rows:
+        if o["id"] in ids and o["status"] == "väntar":
+            o.update(status="makulerad", note=note)
+            n += 1
+    if n:
+        _write(ORDERS, ORDER_COLS, rows)
+    return n
+
+
+def fill_pending(prices: dict[str, float], fx: dict, hold=()) -> list[dict]:
     """Fyller väntande ordrar på denna körnings kurs (nästa cykel efter beslutet), med slippage.
     Ordrar i en stängd marknad väntar kvar till nästa tick då den är öppen.
-    prices innehåller både aktier (lokal valuta) och derivat (SEK per enhet)."""
+    prices innehåller både aktier (lokal valuta) och derivat (SEK per enhet).
+    `hold`: villkorade köp vars villkor inte är uppfyllda än (bot/conds.py). De väntar kvar."""
     rows = orders()
     filled = []
     now = datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")
     reg = I.load()
     for o in rows:
         if o["status"] != "väntar":
+            continue
+        if o["id"] in hold:
+            o["note"] = "väntar på villkor"
             continue
         spec = reg.get(o["ticker"])
         kind = spec["kind"] if spec else "stock"

@@ -27,7 +27,7 @@ I dagboken (`trade.py --bot tes note`), före ordern:
 
 ## Fakta
 - Startkapital 10 000 kr, papperspengar. Courtage 0,25 % (minst 1 kr eller 1 USD), växling 0,25 % åt varje håll för USA. En amerikansk rundtur kostar ca 1,1 %, så en tes i USA måste vara värd det.
-- Hårda spärrar: högst 25 % av portföljen i en aktie, 15 % i en derivatposition på index och 10 % på en enskild aktie, 40 % i derivat totalt, och 20 köp per vecka. Inget tak på antal innehav. Bara köpta optioner.
+- Hårda spärrar: inget tak per aktie (borttaget 2026-12-19), 15 % i en derivatposition på index och 10 % på en enskild aktie, 40 % i derivat totalt, och 20 köp per vecka. Inget tak på antal innehav. Bara köpta optioner.
 - Bevakningslistan är gemensam och ändras inte av mig. Jag kan handla allt som står på den, och aktier utanför den (svenska med .ST, amerikanska utan ändelse), som då får kurs men inga signaler eller triggers.
 
 ## Ändringslogg
