@@ -180,7 +180,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `bot/bots.py` | Botarna: id, namn, strategi och riskregler per bot, `use()` och `--bot` |
 | `bot/rulebots.py` | Regelbotarna Momo och Indy, som ticken kör (tillståndet i `data/bots/<id>/rules.json`) |
 | `bot/league.py` | Botligan till `q.py bots` och panelen |
-| `docs/molnrunda-fri.md`, `docs/molnrunda-tes.md` | Prompterna till Nettans och Tessas schemalagda molnrundor |
+| `docs/molnrunda-fri.md`, `docs/molnrunda-tes.md` | Prompterna till Nettans och Tessas schemalagda molnrundor. Veckans sista runda gör en veckoreflektion i `data/bots/<id>/REFLECTION.md`, som panelen visar i botens vy |
 | `data/` | `yolobot.db`, `trades.csv`, `orders.csv`, `equity.csv`, `journal.md` (innevarande månad), `latest.json`, cachefiler |
 | `data/STRATEGY.md`, `data/FEATURE_REQUESTS.md`, `data/REFLECTION.md` | Gällande strategi, önskelista och veckoreflektioner (nyaste överst, fliken Veckoreflektion i panelen). Botens eget tillstånd: synkas som dagboken (i molnläge i Supabase), inte i git. Kör ett skript (t.ex. `q.py`) före läsning så att kopian är färsk, och ett efter en ändring så att den skickas. Startversionerna ligger i `seed/` |
 
