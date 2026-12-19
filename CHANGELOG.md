@@ -4,6 +4,9 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-19
+- **Indexfonden XACT OMXS30 går att köpa för Fritz och Tessa** (`trade.py`). Mönstret för aktier utanför bevakningslistan släppte bara igenom tio tecken före `.ST`, och `XACT-OMXS30` har elva. Tickern skrivs nu också om till versaler. Varför: Fritz önskade sig indexfonder att parkera kassan i. Spärren mot bevakningslistan togs bort 11/12, men XACT nekades fortfarande, och ingen bot hade köpt något utanför listan än.
+
 ## 2026-12-18
 - **"Efter försäljning" i `q.py eval`** (`bot/review.py`, `q.py`). Varje försäljning mäts mot vad underliggande gjorde mot index de tre handelsdagarna efter, åt postens håll och per säljskäl (stopp, vinstskydd, mål, villkor, eget beslut). Översikten får raden "Sålt", och veckoreflektionen i `docs/molnrunda.md` frågar "Sålde jag för tidigt?". Varför: de avstådda affärerna gick +2,8 % mot index medan de tagna gick −0,5 %, och det fanns inget sätt att se om felet låg i utgången. Första mätningen: 21 försäljningar, 12 för tidiga, i snitt +2,0 % efter säljet.
 - **Molntestet för `q.py sql` väntar sig `SystemExit`** (`tests/test_cloud.py`). Varför: sedan `q.py sql` ger en rad i stället för en traceback avslutar den med `SystemExit`, som inte är en `Exception`. Därför var CI röd på main.

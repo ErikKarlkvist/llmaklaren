@@ -72,7 +72,7 @@ def latest():
 
 
 _OUTSIDE = {}
-OUTSIDE_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,9}(\.ST)?$")     # Stockholm (.ST) eller USA (ingen ändelse)
+OUTSIDE_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,15}(\.ST)?$")     # Stockholm (.ST) eller USA (ingen ändelse)
 
 
 def outside(tk):
@@ -445,6 +445,7 @@ def answer(qid, text):
 
 
 def buy(tk, qty, reason):
+    tk = tk.upper()
     if tk not in C.WATCHLIST and outside(tk) is None:
         sys.exit(not_listed(tk))
     prices, fx = latest()
