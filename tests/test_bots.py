@@ -373,3 +373,15 @@ def test_sql_fel_ger_en_rad_och_inte_en_traceback(offline):
     with pytest.raises(SystemExit) as e:
         q.sql("SELECT finns_inte FROM signals")
     assert str(e.value).startswith("SQL-fel")
+
+
+def test_indexfonderna_gar_att_kopa_utanfor_listan(offline):
+    """XACT-OMXS30.ST har elva tecken före .ST, och spärrades av ett för snävt mönster (Fritz önskelista, V51)."""
+    offline["XACT-OMXS30.ST"] = 490.0
+    offline["SPYM"] = 85.0
+    tick.main(force=True)
+    with B.use("fri"):
+        trade._OUTSIDE.clear()
+        trade.buy("XACT-OMXS30.ST", 2, "[övrigt] parkerar kassa i index")
+        trade.buy("spym", 2, "[övrigt] parkerar kassa i index")
+        assert {o["ticker"] for o in L.orders()} == {"XACT-OMXS30.ST", "SPYM"}

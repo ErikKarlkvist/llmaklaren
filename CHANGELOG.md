@@ -4,6 +4,9 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-19
+- **Indexfonden XACT OMXS30 går att köpa för Fritz och Tessa** (`trade.py`). Mönstret för aktier utanför bevakningslistan släppte bara igenom tio tecken före `.ST`, och `XACT-OMXS30` har elva. Tickern skrivs nu också om till versaler. Varför: Fritz önskade sig indexfonder att parkera kassan i. Spärren mot bevakningslistan togs bort 11/12, men XACT nekades fortfarande, och ingen bot hade köpt något utanför listan än.
+
 ## 2026-12-15
 - **Fritz och Tessa fastnar inte i "Kollar marknaden"** (`trade.py`, `bot/hours.py`, `bot/bots.py`, `report.py`, `dashboard/index.html`). Botens "nästa koll" räknas nu på när panelen kan visa nya repliker: Termys första runda efter botens egen nästa runda (`rounds` per bot, `hours.next_publish`). Panelen väntar dessutom bara när datan är äldre än kollen (`generated_at` i data.json), annars visar den de gamla replikerna. Varför: "nästa koll" räknades på Termys schema för alla. Fritz skriver 10:00 och fick 12:45, men hans repliker publiceras först av Termys runda 12:45, och då hade tiden redan passerat. Tessa, som kör en gång om dagen, väntade nästan ett dygn.
 
