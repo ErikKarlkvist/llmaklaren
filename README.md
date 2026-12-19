@@ -1,4 +1,4 @@
-# Montyolose
+# LLMäklaren
 
 Ett experiment där Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. Boten heter Yolobot. Allt är simulerat och bokförs i CSV och SQLite. **Inga riktiga order läggs någonsin, och inget här är investeringsråd.**
 
@@ -26,7 +26,7 @@ Claude (schemalagd uppgift, 6 rundor per dag)
 Ingen människa behöver installera något för hand. Öppna Claude-appen på en Mac, gå till fliken Code, starta en session i en tom mapp och klistra in:
 
 ```text
-Sätt upp Yolobot åt mig från https://github.com/ErikKarlkvist/montyolose.
+Sätt upp Yolobot åt mig från https://github.com/ErikKarlkvist/llmaklaren.
 Klona repot hit, läs CLAUDE.md och följ sedan docs/setup.md steg för steg:
 installera, kör första ticken, byt sökvägar till den här mappen, schemalägg ticken,
 publicera en egen panel som artefakt och schemalägg beslutsrundorna.
