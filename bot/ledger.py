@@ -108,11 +108,11 @@ def value(pos: dict, prices: dict, fx: dict) -> float:
     return sum(p["qty"] * prices.get(t, p["avg_local"]) * fx_rate(p["currency"], fx) for t, p in pos.items())
 
 
-def add_order(ticker, side, qty, reason, amount=""):
+def add_order(ticker, side, qty, reason, amount="", note=""):
     """qty = antal (aktier, certifikat, kontrakt). För köp av certifikat/minis anges amount (SEK) och qty=0."""
     o = {"id": uuid.uuid4().hex[:8], "created": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"),
          "ticker": ticker, "side": side, "qty": qty, "amount": amount, "reason": reason, "status": "väntar",
-         "filled": "", "note": ""}
+         "filled": "", "note": note}
     _append(ORDERS, ORDER_COLS, o)
     return o
 
@@ -142,7 +142,7 @@ def fill_pending(prices: dict[str, float], fx: dict, hold=()) -> list[dict]:
         if o["status"] != "väntar":
             continue
         if o["id"] in hold:
-            o["note"] = "väntar på villkor"
+            o["note"] = "väntar på villkor"           # samma text som conds.HELD
             continue
         spec = reg.get(o["ticker"])
         kind = spec["kind"] if spec else "stock"

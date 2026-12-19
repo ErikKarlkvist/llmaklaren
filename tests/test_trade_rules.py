@@ -89,11 +89,13 @@ def test_derivat_totalt_varnar_och_raknar_vantande(latest, capsys):
 
 
 def test_stor_aktiepost_varnar(latest, capsys):
-    latest({"BOL.ST": 480.0})
+    latest({"BOL.ST": 480.0, "ABB.ST": 400.0})
     trade.buy("BOL.ST", 5, "test")
     assert "OBS" not in capsys.readouterr().out
     trade.buy("BOL.ST", 12, "test")
-    assert "OBS: 58% av portföljen i en aktie" in capsys.readouterr().out
+    assert "OBS: 82% av portföljen i en aktie (innehav och väntande köp)" in capsys.readouterr().out   # 5 + 12 st
+    trade.buy("ABB.ST", 1, "test")
+    assert "OBS" not in capsys.readouterr().out
 
 
 def test_ordern_visar_botens_eget_facit(offline, latest, capsys):

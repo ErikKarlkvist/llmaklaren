@@ -61,8 +61,13 @@ def test_nytt_utfall_blir_trigger_en_dag(monkeypatch):
 
 def test_ett_fel_hos_yahoo_stoppar_inget(monkeypatch):
     monkeypatch.setattr(C, "WATCHLIST", {"MU": ["micron"]})
-    monkeypatch.setattr(X, "_eps_frame", lambda t: 1 / 0)
-    assert X.eps_results(NOW) == {}
+    calls = []
+    monkeypatch.setattr(X, "_eps_frame", lambda t: calls.append(t) or 1 / 0)
+    assert X.eps_results(NOW)["MU"]["last"] is None and X.eps_triggers(X.eps_results(NOW), now=NOW) == []
+    X.eps_results(NOW + timedelta(hours=2))
+    assert calls == ["MU"]                                       # ett bolag som felar hämtas om först efter ett dygn
+    X.eps_results(NOW + timedelta(hours=25))
+    assert calls == ["MU", "MU"]
 
 
 def test_utfallet_i_tick_och_q_ticker(offline, monkeypatch, capsys):

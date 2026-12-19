@@ -61,7 +61,9 @@ def test_trigger_en_gang_per_dag_vid_en_topp(ape):
     assert [t["ticker"] for t in trig] == ["NVDA", "TSLA"]          # AAPL: 30 mot 28 är ingen topp
     assert trig[1]["why"] == "uppmärksamhet: Reddit 72 omnämnanden senaste dygnet mot 12 dygnet innan (6x), plats 5"
     assert RD.triggers(res, NOW) == []
-    assert len(RD.triggers(res, NOW + timedelta(days=1))) == 2      # nästa dag får den gå igen
+    nasta = NOW + timedelta(days=1)
+    assert RD.triggers(res, nasta) == []                            # gamla siffror (tjänsten nere) är ingen nyhet
+    assert len(RD.triggers(RD.mentions(force=True, now=nasta), nasta)) == 2     # färska siffror nästa dag får gå igen
 
 
 def test_fa_omnamnanden_ar_ingen_trigger_hur_stor_kvoten_an_ar(ape):

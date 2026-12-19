@@ -69,9 +69,22 @@ def take(args):
     return rest, c or None
 
 
+MARK = "villkorat"                    # står i orderns note från att den skapas: utan villkorsrad väntar den, fylls inte
+HELD = "väntar på villkor"
+ORPHAN_DAYS = 7                       # en märkt order utan villkorsrad makuleras efter så många dagar
+
+
 def expiry(market, days, now=None) -> str:
-    """Sista dagen ordern gäller: idag plus `days` handelsdagar på underliggandes börs."""
-    d = (now or datetime.now(C.TZ)).date()
+    """Sista dagen ordern gäller: första handelsdagen ordern kan fyllas (idag om börsen inte stängt än) plus
+    `days` handelsdagar på underliggandes börs."""
+    now = now or datetime.now(C.TZ)
+    m = C.MARKETS[market]
+    local = now.astimezone(m["tz"])
+    d = local.date()
+    if hours.is_trading_day(market, d) and local.time() >= m["close"]:
+        d += timedelta(days=1)                      # lagd efter stängning: dagen räknas inte
+    while not hours.is_trading_day(market, d):
+        d += timedelta(days=1)                      # lagd en helg: första dagen är nästa handelsdag
     left = days
     while left > 0:
         d += timedelta(days=1)
@@ -128,12 +141,25 @@ def sweep(stats, live, now=None):
     """Körs av ticken före fyllningen, för den bot som gäller. Ger (order-id som ska vänta, loggrader).
     Order vars sista dag har passerat makuleras, och rader för order som inte längre väntar städas bort."""
     conds = load()
-    if not conds:
-        return set(), []
     now = now or datetime.now(C.TZ)
     waiting = {o["id"]: o for o in L.orders() if o["status"] == "väntar"}
+    marked = {oid: o for oid, o in waiting.items() if o.get("note") in (MARK, HELD)}
+    if not conds and not marked:
+        return set(), []
     reg = I.load()
     hold, lines, expired = set(), [], []
+    # en order som märkts som villkorad men saknar villkorsrad (filen tom, trasig eller aldrig skriven) får aldrig
+    # fyllas utan villkor: den väntar, och makuleras när den legat för länge
+    old = (now - timedelta(days=ORPHAN_DAYS)).astimezone(C.TZ).strftime("%Y-%m-%d %H:%M")
+    for oid, o in marked.items():
+        if oid in conds:
+            continue
+        if o["created"] < old:
+            expired.append(oid)
+            lines.append(f"VILLKOR saknas för {o['ticker']} ({oid}): makulerad")
+        else:
+            hold.add(oid)
+            lines.append(f"VILLKOR saknas för {o['ticker']} ({oid}): ordern väntar och fylls inte")
     for oid, c in list(conds.items()):
         o = waiting.get(oid)
         if o is None:

@@ -129,7 +129,11 @@ def test_varje_bot_har_sina_egna_villkor(offline, latest, stats, monkeypatch):
     latest({"BOL.ST": 480.0})
     offline["BOL.ST"] = 480.0
     with B.use("fri"):
-        trade.cond_attach(trade.buy("BOL.ST", 2, "[styrka] test"), "BOL.ST", 1, {"vwap": True})
+        trade.COND = ("BOL.ST", 1, {"vwap": True})
+        try:
+            trade.buy("BOL.ST", 2, "[styrka] test")
+        finally:
+            trade.COND = None
         assert len(CO.load()) == 1
     assert CO.load() == {}                                                # Termys fil är orörd
     stats["now"] = {"last": 480.0, "chg": 0.0, "vs_vwap": 0.01}
@@ -154,3 +158,65 @@ def test_utgang_pa_kop_som_inte_fyllts_an(offline, latest, monkeypatch):
     offline["BOL.ST"] = 455.0                                             # underliggande bryter nivån: ticken säljer
     tick.main(force=True)
     assert [x["reason"][:7] for x in L.orders() if x["side"] == "SÄLJ"] == ["Villkor"]
+
+
+# --- granskningen 2026-12-19 ---------------------------------------------------------------------------
+
+def test_markt_order_utan_villkorsrad_fylls_aldrig(offline, latest, stats):
+    """Tappas villkorsraden (filen tom eller trasig) ska ordern vänta, inte fyllas utan villkor."""
+    latest({"BOL.ST": 480.0})
+    offline["BOL.ST"] = 480.0
+    trade.COND = ("BOL.ST", 1, {"vwap": True})
+    try:
+        o = trade.buy("BOL.ST", 2, "[styrka] test")
+    finally:
+        trade.COND = None
+    assert o["note"] == CO.MARK and o["id"] in CO.load()
+    CO.save({})                                                           # villkorsraden försvinner
+    stats["now"] = {"last": 490.0, "chg": 0.02, "vs_vwap": 0.01}          # villkoret vore uppfyllt
+    tick.main(force=True)
+    tick.main(force=True)
+    assert not L.state()[1] and [x["status"] for x in L.orders()] == ["väntar"]
+    hold, lines = CO.sweep({}, set(), datetime.now(C.TZ) + timedelta(days=CO.ORPHAN_DAYS + 1))
+    assert "makulerad" in lines[0] and L.orders()[0]["status"] == "makulerad"
+
+
+def test_villkoret_fasts_fore_utskrifterna(offline, latest, monkeypatch):
+    """Kraschar något efter att ordern lagts (dagbok, kalender, minne) finns villkoret redan."""
+    latest({"BOL.ST": 480.0})
+    monkeypatch.setattr(trade, "after_order", lambda *a: 1 / 0)
+    trade.COND = ("BOL.ST", 1, {"vwap": True})
+    with pytest.raises(ZeroDivisionError):
+        trade.buy("BOL.ST", 2, "[styrka] test")
+    trade.COND = None
+    assert L.orders()[0]["id"] in CO.load()
+
+
+def test_minnesraden_kan_aldrig_stoppa_en_order(latest, monkeypatch, capsys):
+    latest({"BOL.ST": 480.0})
+    monkeypatch.setattr(trade.review, "reason_class", lambda r: 1 / 0)
+    trade.buy("BOL.ST", 2, "[styrka] test")
+    assert len(L.orders()) == 1 and "Minne" not in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("argv, msg", [
+    (["cert", "bull", "NVDA", "2", "700", "[rapport] x", "--efter", "20:30"], "handlas bara till 17:25"),
+    (["buy", "BOL.ST", "1", "[rapport] x", "--efter", "17:30"], "handlas bara till 17:25"),
+])
+def test_efter_ett_klockslag_da_inget_gar_att_handla_avvisas(latest, monkeypatch, argv, msg):
+    latest({"BOL.ST": 480.0, "NVDA": 150.0})
+    with pytest.raises(SystemExit, match=msg):
+        run(monkeypatch, *argv)
+    assert not L.orders()
+
+
+def test_kvallsvillkor_pa_en_usa_aktie_gar_bra(latest, monkeypatch):
+    latest({"NVDA": 150.0})
+    run(monkeypatch, "buy", "NVDA", "1", "[rapport] x", "--efter", "20:30")
+    assert L.orders()[0]["note"] == CO.MARK
+
+
+def test_order_lagd_pa_helgen_galler_tva_handelsdagar():
+    assert CO.expiry("SE", 1, datetime(2026, 12, 19, 12, 0, tzinfo=C.TZ)) == "2026-12-22"   # lördag: måndag + en dag
+    assert CO.expiry("SE", 1, datetime(2026, 12, 18, 18, 0, tzinfo=C.TZ)) == "2026-12-22"   # fredag efter stängning
+    assert CO.expiry("SE", 1, datetime(2026, 12, 18, 12, 0, tzinfo=C.TZ)) == "2026-12-21"   # fredag under dagen

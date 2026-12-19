@@ -6,7 +6,7 @@ import pytest
 import report
 import tick
 import trade
-from bot import config as C, exits as EX, hours, ledger as L
+from bot import config as C, exits as EX, hours, instruments as I, ledger as L
 
 
 def own(offline, tk="BOL.ST", px=480.0, qty=5, guard=True):
@@ -194,3 +194,11 @@ def test_stopp_gar_att_satta_pa_kop_som_vantar(offline):
     tick.main(force=True)
     step(offline, "BOL.ST", 464.0)                       # −3,4 %
     assert sells()[0]["reason"].startswith("Stopp")
+
+
+def test_stopp_pa_en_option_avvisas(offline, latest):
+    latest({"BOL.ST": 480.0})
+    iid = I.make_option("call", "BOL.ST", 480, "2027-01")
+    L.add_order(iid, "KÖP", 1, "test")
+    with pytest.raises(SystemExit, match="en option har inget stopp"):
+        trade.exit_plan([iid, "--stopp", "20"])

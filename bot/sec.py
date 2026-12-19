@@ -11,6 +11,7 @@ Tillståndet ligger i `data/sec.json`: CIK per ticker, sedda inlämningar, och d
 import json
 import os
 import re
+import time
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -25,6 +26,8 @@ UAFILE = Path.home() / ".config" / "stockbot" / "sec_ua"
 RECENT_DAYS = 4            # äldre inlämningar än så är inga nyheter
 KEEP_DAYS = 45
 MAX_FORM4 = 25             # högst så många Form 4 läses per körning
+BUDGET_S = 90              # hela körningen får ta så lång tid. Ticken har tio minuter på sig för allt
+TIMEOUT_S = 8
 ITEMS = {"1.01": "nytt väsentligt avtal", "1.02": "avtal avslutat", "1.03": "konkurs", "1.05": "cyberincident",
          "2.01": "förvärv eller avyttring klar", "2.02": "resultat", "2.03": "ny skuld", "2.05": "omstrukturering",
          "2.06": "nedskrivning", "3.01": "risk för avnotering", "3.02": "riktad emission", "4.01": "byte av revisor",
@@ -41,7 +44,7 @@ def agent():
 
 
 def _get(url, ua):
-    r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=15)
+    r = requests.get(url, headers={"User-Agent": ua, "Accept-Encoding": "gzip, deflate"}, timeout=TIMEOUT_S)
     r.raise_for_status()
     return r
 
@@ -134,21 +137,32 @@ def run(force=False, now=None):
         except Exception:
             pass
     since = (now - timedelta(days=RECENT_DAYS)).strftime("%Y-%m-%d")
-    first = "seen" not in st                       # första körningen: lär känna läget utan att larma om gammalt
-    seen, new, read4 = set(st.get("seen", [])), [], 0
+    # ett bolag vi ser för första gången (första körningen, eller nytt på listan) larmar inte om det som redan
+    # ligger hos SEC: dess inlämningar sparas som sedda, och Form 4 läses inte
+    known = set(st.get("known", []))
+    seen, new, quiet, read4, missed = set(st.get("seen", [])), [], [], 0, []
+    start = time.monotonic()
     for t in C.WATCHLIST_US:
         if t not in ciks:
+            continue
+        if time.monotonic() - start > BUDGET_S:
+            missed.append(t)                        # SEC svarar långsamt: resten tas nästa timme
             continue
         try:
             fs = filings(_submissions(ciks[t], ua), since)
         except Exception:
-            continue                                # ett bolag som inte svarar stoppar inte de andra
+            missed.append(t)                        # ett bolag som inte svarar stoppar inte de andra
+            continue
         for f in fs:
             if f["acc"] in seen or f["form"] not in ("8-K", "4"):
                 continue
             row = {"ticker": t, "cik": ciks[t], **f}
+            if t not in known:
+                seen.add(f["acc"])
+                quiet.append(row)
+                continue
             if f["form"] == "4":
-                if read4 >= MAX_FORM4:
+                if read4 >= MAX_FORM4 or time.monotonic() - start > BUDGET_S:
                     continue                        # tas nästa timme
                 read4 += 1
                 try:
@@ -157,13 +171,16 @@ def run(force=False, now=None):
                     continue
             seen.add(f["acc"])
             new.append(row)
+        known.add(t)
+    if missed:
+        print(f"SEC: {len(missed)} bolag hämtades inte den här timmen ({', '.join(missed[:8])}{' …' if len(missed) > 8 else ''})")
     cutoff = (now - timedelta(days=KEEP_DAYS)).strftime("%Y-%m-%d")
-    rows = [r for r in new + st.get("filings", []) if r["date"] >= cutoff]
+    rows = [r for r in new + quiet + st.get("filings", []) if r["date"] >= cutoff]
     rows.sort(key=lambda r: (r["date"], r.get("time", "")), reverse=True)
     st.update({"ts": now.replace(microsecond=0).isoformat(), "cik": ciks, "filings": rows,
-               "seen": [r["acc"] for r in rows]})
+               "seen": [r["acc"] for r in rows], "known": sorted(known & set(C.WATCHLIST_US))})
     FILE.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
-    return {"ts": st["ts"], "new": [] if first else new}
+    return {"ts": st["ts"], "new": new, "missed": missed}
 
 
 def usd(v):

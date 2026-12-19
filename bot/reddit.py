@@ -21,6 +21,7 @@ FILE = C.DATA / "reddit.json"
 URL = "https://apewisdom.io/api/v1.0/filter/all-stocks/page/{}"
 UA = "paper-trading hobby script"
 MAX_PAGES = 5
+STALE_HOURS = 3            # äldre siffror än så ger ingen trigger
 STOP_BELOW = 3             # sidan slutar med färre omnämnanden än så: resten är brus, bläddra inte vidare
 
 
@@ -77,7 +78,10 @@ def triggers(result, now=None):
     """En trigger per aktie och dag när den nämns ovanligt mycket. Skriver vilka som redan gått i reddit.json."""
     now = now or datetime.now(C.TZ)
     day = now.strftime("%Y-%m-%d")
-    hot = [(t, v) for t, v in (result or {}).get("tickers", {}).items() if v["n"] >= C.REDDIT_MIN and v["ratio"] >= C.REDDIT_RATIO]
+    ts = (result or {}).get("ts")
+    if not ts or now - datetime.fromisoformat(ts) > timedelta(hours=STALE_HOURS):
+        return []                                  # tjänsten har inte svarat på länge: gamla siffror är ingen nyhet
+    hot = [(t, v) for t, v in result.get("tickers", {}).items() if v["n"] >= C.REDDIT_MIN and v["ratio"] >= C.REDDIT_RATIO]
     if not hot:
         return []
     block = load()

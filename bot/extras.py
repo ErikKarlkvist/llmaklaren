@@ -127,6 +127,8 @@ def eps_results(now=None) -> dict[str, dict]:
             df = _eps_frame(t)
             rows = eps_rows(df, C.market_of(t)) if df is not None and len(df) else []
         except Exception:
+            # Yahoo svarar inte för bolaget: försök igen om ett dygn, inte varje tick
+            out[t] = {**(out.get(t) or {"last": None, "hist": [], "next": None, "new": None}), "fetched": now.isoformat(timespec="seconds")}
             continue
         done = [r for r in rows if r["actual"] is not None]
         ahead = sorted((r for r in rows if r["actual"] is None and r["date"] >= soon), key=lambda r: r["date"])

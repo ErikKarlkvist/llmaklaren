@@ -116,3 +116,27 @@ def test_q_visar_inlamningar_och_laser_pressmeddelandet(offline, edgar, capsys):
     out = capsys.readouterr().out
     assert "NVIDIA Announces Record Revenue\nEPS $1.30" in out and "p{}" not in out
     assert edgar["docs"][-1] == "q3ex991.htm"                                           # bilaga 99.1, inte omslaget
+
+
+# --- granskningen 2026-12-19 ---------------------------------------------------------------------------
+
+def test_nytt_bolag_pa_listan_larmar_inte_om_det_som_redan_ligger_hos_sec(edgar, monkeypatch):
+    monkeypatch.setattr(C, "WATCHLIST_US", {"NVDA": ["nvidia"]})
+    SEC.run(force=True, now=NOW)
+    monkeypatch.setattr(C, "WATCHLIST_US", {"NVDA": ["nvidia"], "AAPL": ["apple"]})
+    aapl = sub(("0002-26-000001", "8-K", "2026-12-20", "2.02"), ("0002-26-000002", "4", "2026-12-20", ""))
+    monkeypatch.setattr(SEC, "_submissions", lambda cik, ua: aapl if cik == 320193 else sub())
+    assert SEC.run(force=True, now=NOW)["new"] == [] and "form4.xml" not in edgar["docs"]
+    assert [r["form"] for r in SEC.recent("AAPL", now=NOW)] == ["8-K", "4"]             # sparade, så q.py sec visar dem
+    aapl = sub(("0002-26-000003", "8-K", "2026-12-21", "5.02"), *[(a, f, d, i) for a, f, d, i in
+               (("0002-26-000001", "8-K", "2026-12-20", "2.02"), ("0002-26-000002", "4", "2026-12-20", ""))])
+    assert [r["acc"] for r in SEC.run(force=True, now=NOW)["new"]] == ["0002-26-000003"]   # först nästa nya larmar
+
+
+def test_langsam_sec_haller_sig_inom_tidsbudgeten_och_syns_i_loggen(edgar, monkeypatch, capsys):
+    monkeypatch.setattr(C, "WATCHLIST_US", {"NVDA": ["nvidia"], "AAPL": ["apple"]})
+    clock = iter(range(0, 10_000, 60))                                                 # varje tidsavläsning är en minut senare
+    monkeypatch.setattr(SEC.time, "monotonic", lambda: next(clock))
+    res = SEC.run(force=True, now=NOW)
+    assert res["missed"] == ["AAPL"] and "SEC: 1 bolag hämtades inte" in capsys.readouterr().out
+    assert SEC.load()["ts"] and SEC.load()["known"] == ["NVDA"]                         # tidsstämpeln sparas: inget omförsök varje tick

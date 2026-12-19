@@ -9,7 +9,7 @@
   analytiker, makro, rörelse eller övrigt. Taggen avgör vilket skäl affären mäts under i `q.py eval`.
   Villkorat köp (buy, cert, mini): lägg till --vwap, --håller, --efter HH:MM, --över KURS eller --under KURS sist.
   Ticken fyller ordern först när underliggande uppfyller villkoren, och makulerar den annars (--dagar N, standard
-  idag och nästa handelsdag). T.ex. trade.py cert bull JBL 2 700 "[rapport] drift dag ett" --vwap --efter 20:30
+  idag och nästa handelsdag). T.ex. trade.py buy JBL 1 "[rapport] drift dag ett" --vwap --efter 20:30
   python trade.py sell <ticker eller instrument-id> <antal|all> "motivering"
   python trade.py cancel <order-id>
   python trade.py exit                                                utgångar som ticken sköter: stopp, vinstskydd, mål, villkor
@@ -154,11 +154,15 @@ def memory(kind, reason, und):
     """Botens eget facit för samma verktyg, samma skäl och samma aktie, på en rad. Risken ska boten minnas och väga
     själv, inte hindras av: därför står facit här, där ordern läggs. Ett fel här får aldrig stoppa en order."""
     try:
-        p = C.DATA / "latest.json"
-        marks, fx = review.current(json.loads(p.read_text(encoding="utf-8")) if p.exists() else {})
-        rows = review.positions(L.trades(), L.equity_rows(), marks, fx, I.load())
+        return _memory(kind, reason, und)
     except Exception:
         return ""
+
+
+def _memory(kind, reason, und):
+    p = C.DATA / "latest.json"
+    marks, fx = review.current(json.loads(p.read_text(encoding="utf-8")) if p.exists() else {})
+    rows = review.positions(L.trades(), L.equity_rows(), marks, fx, I.load())
 
     def line(name, g):
         a = [r["alpha"] for r in g if r["alpha"] is not None]
@@ -203,7 +207,8 @@ def deriv_order(iid, qty, amount, est_cost, reason):
             I.save(reg)
         raise
     spec = I.get(iid)
-    o = L.add_order(iid, "KÖP", qty, reason, amount)
+    o = L.add_order(iid, "KÖP", qty, reason, amount, note=CO.MARK if COND else "")
+    cond_attach(o)
     text = I.describe(iid, spec, "KÖP", qty or 0, (est_cost / qty) if qty else 0, est_cost)
     note(f"{text}. {reason}")
     when = "nästa tick" if I.tradable(spec, hours.is_open) else "första tick då marknaden är öppen"
@@ -511,13 +516,15 @@ def buy(tk, qty, reason):
     cost = px * qty * (1 + C.SLIPPAGE) * rate
     fees = sum(L.costs(mkt, px * qty, rate))
     common_checks(tk, cash, pos, eq, pending_cost, cost + fees)
-    o = L.add_order(tk, "KÖP", qty, reason)
+    o = L.add_order(tk, "KÖP", qty, reason, note=CO.MARK if COND else "")
+    cond_attach(o)
     cur = C.MARKETS[mkt]["currency"]
     note(f"KÖP {qty} {tk} (~{px:.2f} {cur}): {reason}")
     when = "nästa tick" if hours.is_open(mkt) else f"första tick när {C.MARKETS[mkt]['name']} öppnar"
     print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls vid {when}")
-    if cost > eq * C.BIG_POSITION_PCT:
-        warn(f"{cost / eq:.0%} av portföljen i en aktie. Inget tak, men en enda nyhet avgör då månaden.")
+    total = pos.get(tk, {}).get("qty", 0) * px * rate + pending_for(tk, prices, fx)      # innehav + allt som väntar, med den här
+    if total > eq * C.BIG_POSITION_PCT:
+        warn(f"{total / eq:.0%} av portföljen i en aktie (innehav och väntande köp). Inget tak, men en enda nyhet avgör då månaden.")
     after_order("stock", reason, tk)
     return o
 
@@ -536,12 +543,26 @@ def cond_check(cmd, a, cond):
         if d is None:
             sys.exit(f"Nej: förstår inte {a[1]}")
         und = resolve_underlying(a[2])
+    # sista minuten instrumentet går att handla, svensk tid: derivat följer Stockholm, aktier sin egen börs
+    last = C.MARKETS["SE" if cmd != "buy" else C.market_of(und)]
+    close = datetime.now(last["tz"]).replace(hour=last["close"].hour, minute=last["close"].minute).astimezone(C.TZ).strftime("%H:%M")
+    if cond.get("after") and cond["after"] >= close:
+        sys.exit(f"Nej: --efter {cond['after']} går aldrig att fylla, {'certifikat och minis' if cmd != 'buy' else und} handlas bara till {close} svensk tid."
+                 + (" Köp aktien med buy om du vill handla på kvällen." if cmd != "buy" and C.market_of(und) == "US" else ""))
     if und.startswith("^") and cond.get("vwap"):
         sys.exit("Nej: index har ingen volym hos Yahoo, så --vwap går inte på ett index. Använd --håller, --över eller --under.")
     return und, d
 
 
-def cond_attach(o, und, d, cond):
+COND = None         # (underliggande, håll, villkor) för den order som läggs nu. Sätts av main före buy, cert eller mini
+
+
+def cond_attach(o):
+    """Fäster villkoret direkt när ordern skapats, före allt annat: en order som märkts som villkorad ska aldrig
+    kunna ligga utan sitt villkor (och gör den det ändå håller ticken den, se conds.sweep)."""
+    if not COND:
+        return
+    und, d, cond = COND
     c = CO.add(o, und, d, cond)
     text = CO.describe(c)
     note(f"VILLKOR på order {o['id']} ({o['ticker']}): fylls bara {text}")
@@ -632,6 +653,8 @@ def exit_plan(args):
                 sys.exit("Nej: mål anges i procent från inköp, t.ex. --mål 10")
             val = round(val / 100, 4)
         elif key == "stop":
+            if (I.get(tk) or {}).get("kind") == "option":
+                sys.exit("Nej: en option har inget stopp (premien är största förlusten). Använd --mål, --under eller --över.")
             if val >= 100:
                 sys.exit("Nej: stopp anges i procent från inköp, t.ex. --stopp 4")
             val = round(val / 100, 4)
@@ -746,13 +769,13 @@ if __name__ == "__main__":
         sys.exit(f"Nej: {B.name()} är en regelbot och handlar bara själv i ticken (bot/rulebots.py).")
     # order får inte läggas mitt i en tick som fyller och skriver om orders.csv
     with lock.held() if cmd in ORDER_CMDS else nullcontext():
-        if cond:
-            und, way = cond_check(cmd, a, cond)
+        COND = (*cond_check(cmd, a, cond), cond) if cond else None
         if cmd in ("buy", "cert", "mini"):
-            o = (buy(a[1], int(a[2]), need_tag(a[3])) if cmd == "buy" else cert(a[1], a[2], a[3], a[4], need_tag(a[5]))
+            try:
+                (buy(a[1], int(a[2]), need_tag(a[3])) if cmd == "buy" else cert(a[1], a[2], a[3], a[4], need_tag(a[5]))
                  if cmd == "cert" else mini(a[1], a[2], a[3], a[4], need_tag(a[5])))
-            if cond:
-                cond_attach(o, und, way, cond)
+            finally:
+                COND = None
         elif cmd == "option":
             option(a[1], a[2], a[3], a[4], a[5], need_tag(a[6]))
         elif cmd == "sell":

@@ -87,7 +87,7 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 .venv/bin/python trade.py cert bull|bear NVDA 3 1500 "[nyhet] motivering"   # Bull/Bear X2/X3/X5, belopp i kr
 .venv/bin/python trade.py mini long|short ^OMX 5 1500 "[makro] motivering"  # mini future
 .venv/bin/python trade.py option put|call VOLV-B 310 2026-12 1 "[rapport] motivering"
-.venv/bin/python trade.py cert bull JBL 2 700 "[rapport] drift" --vwap --efter 20:30   # villkorat köp (buy, cert, mini): --vwap, --håller, --efter HH:MM, --över KURS, --under KURS, --dagar N
+.venv/bin/python trade.py buy JBL 1 "[rapport] drift" --vwap --efter 20:30   # villkorat köp (buy, cert, mini): --vwap, --håller, --efter HH:MM, --över KURS, --under KURS, --dagar N
 .venv/bin/python trade.py sell <ticker|instrument-id> <antal|all> "motivering"
 .venv/bin/python trade.py exit [TICKER --mål 10 --stopp 4 --vinstskydd på --under 640 --över 700 | TICKER clear]  # utgångar som ticken sköter: mål och stopp i % från inköp, vinstskydd på|av, säljnivå på underliggande. Går att sätta på ett köp som väntar, och underliggande duger som namn
 .venv/bin/python trade.py note "dagboksrad"
