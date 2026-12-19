@@ -28,7 +28,7 @@ def yahoo(monkeypatch):
     monkeypatch.setattr(discover, "insider_unwatched", lambda: [])
     monkeypatch.setattr(W, "check", lambda t: {"market": C.market_of(t), "turnover": 100e6, "last": 10.0})
     monkeypatch.setattr(hours, "session_fraction", lambda m, t=None: 0.1)
-    monkeypatch.setattr(discover, "exact_volume", lambda tickers: {})       # inga staplar: screenerns kvot gäller
+    monkeypatch.setattr(discover, "today_bars", lambda tickers: {})         # inga staplar: screenerns kvot gäller
     return q
 
 
@@ -124,7 +124,8 @@ def test_hogst_tva_pa_prov_per_dag(yahoo):
 def test_exakt_volym_ur_staplarna_avgor(yahoo, monkeypatch):
     """Screenern antar jämn handel över dagen, så kvoten blir för hög strax efter öppning. Staplarna avgör."""
     yahoo["SE"] = [quote("YUBICO.ST", 11.7, 250_000), quote("OPPNING.ST", 12.0, 250_000)]
-    monkeypatch.setattr(discover, "exact_volume", lambda tickers: {"YUBICO.ST": 4.7, "OPPNING.ST": 1.2})
+    monkeypatch.setattr(discover, "today_bars", lambda tickers: {"YUBICO.ST": {"live": True, "last": 200.0, "vol_ratio": 4.7},
+                                                                 "OPPNING.ST": {"live": True, "last": 200.0, "vol_ratio": 1.2}})
     trig = discover.promote(discover.run(open_mkts=["SE"]))
     assert [t["ticker"] for t in trig] == ["YUBICO.ST"] and "4.7x volym" in trig[0]["why"]
 
@@ -138,6 +139,28 @@ def test_exakt_volym_raknas_som_for_bevakade_aktier(monkeypatch):
     monkeypatch.setattr(D, "fetch_bars", lambda tickers, *a, **k: {t: df for t in tickers})
     assert discover.exact_volume(["YUBICO.ST"]) == {"YUBICO.ST": 3.0}
     assert discover.exact_volume([]) == {}
+
+
+def test_gammal_eller_fel_kurs_blir_ingen_kandidat(yahoo, monkeypatch):
+    """BLUE.ST 7–11 december 2026: screenern visade 78,50 kr och −10 % på 4x volym varje morgon, aktien stod i 1,15."""
+    tz = C.MARKETS["SE"]["tz"]
+    today = datetime.now(tz).replace(hour=10, minute=0, second=0, microsecond=0)
+    old = quote("BLUE.ST", -10.0, 400_000, px=78.5) | {"regularMarketTime": (today - timedelta(days=9)).timestamp()}
+    new = quote("YUBICO.ST", 11.7, 250_000) | {"regularMarketTime": today.timestamp()}
+    assert not discover.quote_day_ok(old, "SE", live=True) and not discover.quote_day_ok(old, "SE", live=False)
+    assert discover.quote_day_ok(new, "SE", live=True)
+    # stängd börs: fredagens kurs gäller på måndag morgon
+    monday = datetime(2026, 12, 14, 8, 0, tzinfo=tz)
+    friday = {"regularMarketTime": datetime(2026, 12, 11, 17, 29, tzinfo=tz).timestamp()}
+    assert discover.quote_day_ok(friday, "SE", live=False, now=monday) and not discover.quote_day_ok(friday, "SE", live=True, now=monday)
+    yahoo["SE"] = [old, new]
+    assert [c["ticker"] for c in discover.run(open_mkts=["SE"])["candidates"]] == ["YUBICO.ST"]
+    # utan tidsstämpel: aktiens egna staplar avgör. Fel kurs eller ingen handel idag ger ingen trigger
+    yahoo["SE"] = [quote("BLUE.ST", -10.0, 400_000, px=78.5), quote("STILLA.ST", 12.0, 250_000), quote("YUBICO.ST", 11.7, 250_000)]
+    monkeypatch.setattr(discover, "today_bars", lambda tickers: {"BLUE.ST": {"live": True, "last": 1.15, "vol_ratio": 4.1},
+                                                                 "STILLA.ST": {"live": False, "last": 200.0, "vol_ratio": None},
+                                                                 "YUBICO.ST": {"live": True, "last": 203.0, "vol_ratio": 3.0}})
+    assert [t["ticker"] for t in discover.promote(discover.run(force=True, open_mkts=["SE"]))] == ["YUBICO.ST"]
 
 
 def test_sokord_ur_bolagsnamnet():

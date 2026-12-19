@@ -14,6 +14,9 @@ from . import config as C
 
 EARNINGS = C.DATA / "earnings.json"
 SHORTS = C.DATA / "shorts.json"
+EPS = C.DATA / "eps.json"
+EPS_RECENT_DAYS = 4          # så länge efter rapportdagen räknas utfallet som nytt (trigger) och hämtas om varje timme
+EPS_MAX_FETCH = 15           # högst så många bolag hämtas om per körning, så att en tick aldrig blir lång
 FI_SHORT_URL = "https://www.fi.se/sv/vara-register/blankningsregistret/GetBlankningsregisterAggregat/"
 
 
@@ -68,6 +71,103 @@ def upcoming_earnings(days: int = 4) -> list[dict]:
         if today <= dd <= today + timedelta(days=days):
             rows.append({"ticker": t, "date": d, "days": (dd - today).days})
     return sorted(rows, key=lambda r: r["date"])
+
+
+# --- rapportutfall -----------------------------------------------------------------------------------
+
+def _eps_frame(ticker):
+    """Yahoos rapporthistorik för ett bolag: väntad och rapporterad vinst per aktie och överraskningen i procent."""
+    return yf.Ticker(ticker).earnings_dates
+
+
+def eps_rows(df, market) -> list[dict]:
+    """Yahoos tabell till rader, nyaste först: {"date", "est", "actual", "surprise"} med datum på bolagets börs.
+    Överraskningen räknas ut när Yahoo utelämnat den. `actual` är None för en rapport som inte kommit (eller inte
+    hunnit in hos Yahoo)."""
+    def num(v):
+        try:
+            v = float(v)
+        except (TypeError, ValueError):
+            return None
+        return None if v != v else round(v, 4)
+    rows = []
+    for when, r in df.iterrows():
+        est, act, sup = num(r.get("EPS Estimate")), num(r.get("Reported EPS")), num(r.get("Surprise(%)"))
+        if sup is None and est and act is not None:
+            sup = round((act - est) / abs(est) * 100, 2)
+        try:
+            day = when.tz_convert(C.MARKETS[market]["tz"]).date().isoformat()
+        except (TypeError, AttributeError):
+            day = str(when)[:10]
+        rows.append({"date": day, "est": est, "actual": act, "surprise": sup})
+    return sorted(rows, key=lambda x: x["date"], reverse=True)
+
+
+def eps_results(now=None) -> dict[str, dict]:
+    """Senaste rapportens utfall mot konsensus per bevakad aktie (Yahoo): {"last": rad, "hist": tre rader före,
+    "next": kommande rad, "new": dagen utfallet först syntes, "fetched"}. Ett bolag hämtas om en gång per dygn, och
+    varje timme medan en rapport väntas eller just har kommit. Högst EPS_MAX_FETCH bolag per körning."""
+    now = now or datetime.now(C.TZ)
+    try:
+        out = json.loads(EPS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        out = {}
+    today = now.date().isoformat()
+    soon = (now.date() - timedelta(days=EPS_RECENT_DAYS)).isoformat()
+
+    def due(e):
+        if not e:
+            return 1                                             # aldrig hämtad
+        age = (now - datetime.fromisoformat(e["fetched"])).total_seconds() / 3600
+        waiting = (e.get("next") or {}).get("date", "9") <= today  # rapportdagen är här men utfallet saknas: först
+        return 0 if (waiting and age >= 1) else 2 if age >= 24 else None
+    todo = sorted(((due(out.get(t)), t) for t in C.WATCHLIST if due(out.get(t)) is not None))[:EPS_MAX_FETCH]
+    for _, t in todo:
+        try:
+            df = _eps_frame(t)
+            rows = eps_rows(df, C.market_of(t)) if df is not None and len(df) else []
+        except Exception:
+            # Yahoo svarar inte för bolaget: försök igen om ett dygn, inte varje tick
+            out[t] = {**(out.get(t) or {"last": None, "hist": [], "next": None, "new": None}), "fetched": now.isoformat(timespec="seconds")}
+            continue
+        done = [r for r in rows if r["actual"] is not None]
+        ahead = sorted((r for r in rows if r["actual"] is None and r["date"] >= soon), key=lambda r: r["date"])
+        old = out.get(t) or {}
+        e = {"last": done[0] if done else None, "hist": done[1:4], "next": ahead[0] if ahead else None,
+             "fetched": now.isoformat(timespec="seconds"), "new": old.get("new")}
+        # nytt utfall: bara när vi sett bolaget förut (annars vore allt nytt första körningen) och rapporten är färsk
+        if done and old.get("fetched") and (old.get("last") or {}).get("date") != done[0]["date"] and done[0]["date"] >= soon:
+            e["new"] = today
+        out[t] = e
+    if todo:
+        EPS.write_text(json.dumps({t: v for t, v in out.items() if t in C.WATCHLIST}, ensure_ascii=False, indent=1), encoding="utf-8")
+    return out
+
+
+def eps_text(r) -> str:
+    """"EPS 39,93 mot väntat 38,44 (+3,9 %)" för en rapportrad."""
+    if not r or r.get("actual") is None:
+        return ""
+    def f(v):
+        return f"{v:.2f}".replace(".", ",")
+    if r.get("est") is None:
+        return f"EPS {f(r['actual'])} (ingen konsensus hos Yahoo)"
+    sup = f" ({r['surprise']:+.1f} %)".replace(".", ",") if r.get("surprise") is not None else ""
+    return f"EPS {f(r['actual'])} mot väntat {f(r['est'])}{sup}"
+
+
+def eps_triggers(results, held=(), now=None) -> list[dict]:
+    """Ett utfall som kommit in idag blir en trigger av typen `rapportutfall`, stark om vi äger aktien."""
+    today = (now or datetime.now(C.TZ)).date().isoformat()
+    out = []
+    for t, e in results.items():
+        if e.get("new") != today or not e.get("last") or t not in C.WATCHLIST:
+            continue
+        tr = {"ticker": t, "why": f"rapportutfall {e['last']['date']}: {eps_text(e['last'])}"}
+        if t in held:
+            tr.update(strong=True, held=True, why=tr["why"] + ", och vi har en position")
+        out.append(tr)
+    return out
 
 
 # --- blankning ---------------------------------------------------------------------------------------

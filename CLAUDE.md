@@ -1,10 +1,10 @@
-# Montyolose (boten heter Yolobot)
+# LLMäklaren (boten heter Yolobot)
 
 Ett experiment mellan Erik och Claude: Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. **Inga riktiga order läggs någonsin.** Allt är simulerat och bokförs i CSV.
 
 Instrumentpanel (artefakt): https://claude.ai/artifact/2i1goWpqmkhTj1TmJvifd7
 
-Kod: https://github.com/ErikKarlkvist/montyolose (publikt repo, mappen är en git-klon). `data/` och `dashboard/data.json` ingår inte. Committa och pusha bara när Erik ber om det, och aldrig hemligheter eller personuppgifter.
+Kod: https://github.com/ErikKarlkvist/llmaklaren (publikt repo, mappen är en git-klon). `data/` och `dashboard/data.json` ingår inte. Committa och pusha bara när Erik ber om det, och aldrig hemligheter eller personuppgifter.
 
 ## Regler (överenskomna med Erik)
 - Startkapital 10 000 kr, startdatum 2026-11-26. December 2026 är första mätmånaden.
@@ -19,16 +19,16 @@ Fem botar tävlar mot varandra, var och en med en papperportfölj på 10 000 kr 
 
 | Id | Bot | Typ | Strategi | Körs av |
 |---|---|---|---|---|
-| `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång | Beslutsrundan (som förut) |
-| `fri` | Fritz | LLM | Helt eget omdöme, bara de hårda spärrarna, ingen automatisk stopp, skriver sin egen strategi | Egen molnrunda, `docs/molnrunda-fri.md` |
+| `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång, stopp och vinstskydd bara där han själv sätter dem (sedan 2026-12-21) | Beslutsrundan (som förut) |
+| `fri` | Nettan | LLM | Helt eget omdöme, bara de hårda spärrarna, ingen automatisk stopp, skriver sin egen strategi | Egen molnrunda, `docs/molnrunda-fri.md` |
 | `tes` | Tessa | LLM | Läser djupt, en tes per innehav, veckor till månader, stopp 10 % | Egen molnrunda en gång om dagen, `docs/molnrunda-tes.md` |
 | `momentum` | Momo | Regel | Topp 5 på 12-1 månader över 200-dagarssnittet, trendfilter per börs, månadsvis, stopp 15 % | Ticken (`bot/rulebots.py`) |
 | `index` | Indy | Regel | Köp och behåll XACT OMXS30 och SPYM 50/50: golvet efter avgifter | Ticken (`bot/rulebots.py`) |
 
 - **Termy är `main` och ligger kvar exakt där han låg**: filerna direkt i `data/`, bokföringen under `portfolio='main'`. De andra har sina filer i `data/bots/<id>/` och sin bokföring under `portfolio='<id>'`. I Supabase ligger alla filer i `docs` under `main`, de andras med sökvägen `bots/<id>/…`. Låset är gemensamt.
-- Vilken bot som gäller väljs med `--bot ID` till `trade.py` och `q.py` (eller `STOCKBOT_PORTFOLIO`). Utan flaggan är det Termy. `report.py` körs alltid som Termy: Termys data ligger överst i data.json, varje annan bots egen del (portfölj, affärer, graf, dagbok, strategi, önskelista, repliker, tips, tankar och triggers utan Termys innehav) under `views.<id>`, och botligan under `bots`. I panelen är bot och tema samma val: Termy Terminal, Fritz Arkad, Tessa Rymd, Momo Rosé och Indy Valv. Botligans kort har också en knapp som byter bot.
+- Vilken bot som gäller väljs med `--bot ID` till `trade.py` och `q.py` (eller `STOCKBOT_PORTFOLIO`). Utan flaggan är det Termy. `report.py` körs alltid som Termy: Termys data ligger överst i data.json, varje annan bots egen del (portfölj, affärer, graf, dagbok, strategi, önskelista, repliker, tips, tankar och triggers utan Termys innehav) under `views.<id>`, och botligan under `bots`. I panelen är bot och tema samma val: Termy Terminal, Nettan Arkad, Tessa Rymd, Momo Rosé och Indy Valv. Botligans kort har också en knapp som byter bot.
 - Ticken bokför Termy först, precis som förut, och sedan de andra var för sig med egna kopior av kurserna. Ett fel hos en annan bot loggas och stoppar aldrig Termys tick. `tick.py` och `report.py` körs alltid som Termy, oavsett `STOCKBOT_PORTFOLIO`.
-- Fritz och Tessas rundor börjar med `trade.py --bot <id> round`. Markören (`data/.round`, bara i rundans arbetskopia, gäller i tre timmar) stoppar varje `trade.py` och `q.py` utan rätt `--bot`, så att ett glömt `--bot` aldrig skriver i Termys portfölj.
+- Nettans och Tessas rundor börjar med `trade.py --bot <id> round`. Markören (`data/.round`, bara i rundans arbetskopia, gäller i tre timmar) stoppar varje `trade.py` och `q.py` utan rätt `--bot`, så att ett glömt `--bot` aldrig skriver i Termys portfölj.
 - Momo ombalanserar inte på ofullständig historik från Yahoo (ett index saknas, eller mer än 30 % av listan): ticken loggar det och försöker igen.
 - Andra botar ändrar inte bevakningslistan, men de får handla aktier utanför den (`trade.py` hämtar kursen från Yahoo, och ticken hämtar sedan kurser för allt de äger eller väntar på, utan signaler eller triggers). Termy handlar bara det som står på listan. Frågeläget väcker bara Termy. Regelbotarna kan inte handla via `trade.py`. Triggers som bygger på Termys innehav ("och vi har en position") visas neutralt för de andra.
 - Startversionerna av de andras strategi och önskelista ligger i `seed/bots/<id>/`. Riskreglerna per bot står i `BOTS` i `bot/bots.py`. Ändras bara när Erik och Claude är överens, som för `bot/config.py`.
@@ -61,15 +61,17 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 **Läs aldrig `data/latest.json`, `data/yolobot.db` eller CSV-filerna rakt av.** De är till för skripten och fyller kontexten i onödan. Använd `q.py`, som alltid svarar kort:
 ```bash
 .venv/bin/python q.py                       # läget, ca 40 rader. Börja alltid här
-.venv/bin/python q.py ticker SAAB-B 10      # en aktie: kurs per dag, dagens kurva per kvart med VWAP, förhandel, händelser, nyheter, insyn, blankning, rapport
-.venv/bin/python q.py events insyn 14       # loggade triggers (typer: rörelse, volym, rörelse+volym, kandidat, förhandel, nyhet, insyn, insynskluster, insynsprogram, analytiker, uppmärksamhet, rapport, blankning, optioner)
+.venv/bin/python q.py ticker SAAB-B 10      # en aktie: kurs per dag, dagens kurva per kvart med VWAP, förhandel, händelser, nyheter, insyn (namn och närstående), blankning, rapport och rapportutfall mot konsensus
+.venv/bin/python q.py insyn "Marcus Wallenberg"   # en persons hela historik i FI:s insynsregister: per år och bolag, rutin eller ovanligt
+.venv/bin/python q.py events insyn 14       # loggade triggers (typer: rörelse, volym, rörelse+volym, kandidat, förhandel, nyhet, insyn, insynskluster, insynsprogram, analytiker, uppmärksamhet, rapport, rapportutfall, blankning, optioner, sec)
 .venv/bin/python q.py news NVDA 3           # rubriker med id
 .venv/bin/python q.py read <id>             # brödtext för en nyhet, max 4 000 tecken (hämtas vid läsningen om ticken inte hann)
 .venv/bin/python q.py journal 10            # senaste dagboksraderna
 .venv/bin/python q.py candidates            # aktier utanför listan som sticker ut, per börs (screener + insyn), med rubriker för de tre främsta
-.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg och skäl, insatsnivå per skäl, och avstådda beslut
+.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, och avstådda beslut
 .venv/bin/python q.py calendar 14           # tunga makrobesked framåt (! = Fed, KPI, jobbrapport, Riksbanken)
 .venv/bin/python q.py options NVDA          # optionsflödet i USA: put/call, volym mot egen median, ovanliga kontrakt
+.venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n
 .venv/bin/python q.py talk                  # rundans tankar och frågorna till boten med svar
 .venv/bin/python q.py sql "SELECT ..."      # egen fråga, skrivskyddad, max 50 rader
 .venv/bin/python q.py bots                  # botligan: alla botar från sin egen start mot index
@@ -85,8 +87,9 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 .venv/bin/python trade.py cert bull|bear NVDA 3 1500 "[nyhet] motivering"   # Bull/Bear X2/X3/X5, belopp i kr
 .venv/bin/python trade.py mini long|short ^OMX 5 1500 "[makro] motivering"  # mini future
 .venv/bin/python trade.py option put|call VOLV-B 310 2026-12 1 "[rapport] motivering"
+.venv/bin/python trade.py buy JBL 1 "[rapport] drift" --vwap --efter 20:30   # villkorat köp (buy, cert, mini): --vwap, --håller, --efter HH:MM, --över KURS, --under KURS, --dagar N
 .venv/bin/python trade.py sell <ticker|instrument-id> <antal|all> "motivering"
-.venv/bin/python trade.py exit [TICKER --mål 10 --under 640 --över 700 | TICKER clear]  # utgångar som ticken sköter: mål i % från inköp, säljnivå på underliggande
+.venv/bin/python trade.py exit [TICKER --mål 10 --stopp 4 --vinstskydd på --under 640 --över 700 | TICKER clear]  # utgångar som ticken sköter: mål och stopp i % från inköp, vinstskydd på|av, säljnivå på underliggande. Går att sätta på ett köp som väntar, och underliggande duger som namn
 .venv/bin/python trade.py note "dagboksrad"
 .venv/bin/python trade.py skip CRM ned "motivering"                  # avstod från en affär (upp|ned): mäts efter 3 handelsdagar i q.py eval
 .venv/bin/python trade.py watch                                    # bevakningslistan (start 30 SE + 20 US, max 80)
@@ -99,10 +102,10 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 .venv/bin/python learn.py                                           # vilka signaler fungerar
 .venv/bin/python report.py                                          # bygger dashboard/data.json
 ```
-Order fylls vid nästa tick när marknaden är öppen. `trade.py` stoppar order som bryter mot riskreglerna i `bot/config.py`.
+Order fylls vid nästa tick när marknaden är öppen. Storlekstaken i `bot/config.py` är sedan 2026-12-19 riktmärken: `trade.py` stoppar bara det som inte går (kassa, kurs), skriver en OBS-rad när ett riktmärke passeras och efter varje order en rad Minne med botens eget facit för verktyget, skälet och aktien. Ett villkorat köp prövas mot riskreglerna när det läggs, ligger kvar tills underliggande uppfyller villkoren (`--håller` är rätt sida om gårdagens stängning) och makuleras av ticken när tiden gått ut (standard idag och nästa handelsdag).
 
 ## Uppdatera panelen
-Skriv botens repliker och lästipsen (se nedan), kör `report.py`, sedan Artifact-verktyget: först `action: "read"` på URL:en ovan (krävs i en ny session), sedan publish med `url` = URL:en ovan, `file_path` = `/Users/erik/Work/stockbot/dashboard/index.html` och `files` = `{"data.json": "dashboard/data.json"}`. Grundtemat är **Ink** från yart (mörkt, raka hörn, limegrön accent, JetBrains Mono). Panelen har fem botar med var sitt tema, och att välja bot byter både data och utseende: Termy (Terminal = Ink, standard), Fritz (Arkad), Tessa (Rymd), Momo (Rosé) och Indy (Valv). Temana är CSS-variabler på `[data-skin=terminal|pixel|klot|rose|valv]` med samma namn som Ink-variablerna. Använd bara variabler, aldrig hårdkodade färger, när panelen ändras, och kontrollera alla fem teman. Panelen är ett rutnät av widgets (`details.fold.w` i `#board`, 12 kolumner). Besökaren flyttar en vy genom att dra i ⠿ (eller i rubriken med mus), ändrar bredd genom att dra i högerkanten (fäster på 1/3, 1/2, 2/3, 1/1) och slår av och på vyer i menyn "Inställningar" i statusraden (där finns också börsstatus, USD/SEK och val av bot). Allt sparas i webbläsaren. En ny del behöver ett id i `W_ORDER` och `W_DEF`. Smala widgets staplar tabeller som kort via container queries, så att ingen data klipps.
+Skriv botens repliker och lästipsen (se nedan), kör `report.py`, sedan Artifact-verktyget: först `action: "read"` på URL:en ovan, sedan publish med `url` = URL:en ovan, `file_path` = `/Users/erik/Work/stockbot/dashboard/index.html` och `files` = `{"data.json": "dashboard/data.json"}`. Grundtemat är **Ink** från yart (mörkt, raka hörn, limegrön accent, JetBrains Mono). Panelen har fem botar med var sitt tema, och att välja bot byter både data och utseende: Termy (Terminal = Ink, standard), Nettan (Arkad), Tessa (Rymd), Momo (Rosé) och Indy (Valv). Temana är CSS-variabler på `[data-skin=terminal|pixel|klot|rose|valv]` med samma namn som Ink-variablerna. Använd bara variabler, aldrig hårdkodade färger, när panelen ändras, och kontrollera alla fem teman. Panelen är ett rutnät av widgets (`details.fold.w` i `#board`, 12 kolumner). Besökaren flyttar en vy genom att dra i ⠿ (eller i rubriken med mus), ändrar bredd genom att dra i högerkanten (fäster på 1/3, 1/2, 2/3, 1/1) och slår av och på vyer i menyn "Inställningar" i statusraden (där finns också börsstatus, USD/SEK och val av bot). Allt sparas i webbläsaren. En ny del behöver ett id i `W_ORDER` och `W_DEF`. Smala widgets staplar tabeller som kort via container queries, så att ingen data klipps.
 
 ### Botens repliker (varje schemalagd runda)
 Maskoten i panelen räknar själv ut sitt humör ur data.json (månad mot målet, mot index, `day_return`, stopp idag, sover när ingen börs är öppen). Replikerna i pratbubblan skriver du. De ska främst visa läget och strategin, inte memes:
@@ -115,7 +118,7 @@ Maskoten i panelen räknar själv ut sitt humör ur data.json (månad mot målet
 - **Bygg på det som faktiskt hänt**. Hitta aldrig på siffror, och var ärlig när det går dåligt.
 - **Aldrig något som låter som investeringsråd** till andra ("köp X nu", riktkurser). Det är botens egen plan för sin låtsasportfölj.
 - Effekt är valfri: `effekt|text`, där effekt är en av `rocket, stonks, rainUp, bull, crab, candles, sweat, sad, paper, night`. Stonks pekar upp, rakt eller ned efter humöret. Okända effekter ignoreras.
-- Kommandot sätter `written` till nu och `next_check` till när panelen tidigast kan visa nästa rundas repliker (`hours.next_publish`): Termys nästa schemalagda runda då någon börs är öppen, och för Fritz och Tessa Termys första runda efter deras egen nästa runda, eftersom bara Termys rundor publicerar panelen. Deras rundtider står som `rounds` i `bot/bots.py` och måste följa de schemalagda uppgifterna i Claude. Det skriver `data/bot.json`, som `report.py` lägger i data.json som `bot`. Redigera inte filen för hand.
+- Kommandot sätter `written` till nu och `next_check` till när panelen tidigast kan visa nästa rundas repliker (`hours.next_publish`): Termys nästa schemalagda runda då någon börs är öppen, och för Nettan och Tessa Termys första runda efter deras egen nästa runda, eftersom bara Termys rundor publicerar panelen. Deras rundtider står som `rounds` i `bot/bots.py` och måste följa de schemalagda uppgifterna i Claude. Det skriver `data/bot.json`, som `report.py` lägger i data.json som `bot`. Redigera inte filen för hand.
 - När `next_check` har passerat visar boten "Kollar marknaden… 🔍" och hämtar data.json varje minut. Är datan byggd efter `next_check` (`generated_at`) kom inga nya repliker, och då visas de gamla utan väntan. Blocket gäller till nästa koll (eller ett dygn). Är det inaktuellt visar sidan läget och innehaven ur data.json, plus ett skriptat meme.
 - Extra rundor (`wake.py`) publicerar inte panelen och behöver inte skriva repliker.
 
@@ -150,31 +153,34 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `trade.py` | Order, dagbok, repliker, lästips, tankar och frågor till boten, med riskkontroller |
 | `schedule.py` | Lägger in tick och learn i launchd (`install`, `uninstall`, `status`) |
 | `report.py` | Bygger `dashboard/data.json`, med `day_return` och botens repliker (`bot`) |
-| `learn.py` | Mäter vad som hände efter varje signaltyp |
+| `learn.py` | Mäter vad som hände efter varje signaltyp. En händelse vars kurs ligger mer än 50 % från aktiens stängning samma dag är ett datafel och mäts inte |
 | `bot/config.py` | Regler, courtage, trösklar, startlistan (30 SE + 20 US) och gränser för bevakningslistan |
 | `bot/watchlist.py` | Bevakningslistan som boten själv ändrar (`data/watchlist.json`) |
-| `bot/discover.py` | Kandidater utanför listan (`data/candidates.json`): Yahoos screener med egna platser per börs, omsökt varje tick medan börsen är öppen (annars var 3:e timme), och insynsköp. En obevakad aktie som rör sig minst 8 % mot index på minst dubbel volym blir triggertypen `kandidat` och läggs på bevakning på prov, högst 2 per dag (`CAND_*` i `bot/config.py`). Efter 5 dagar utan händelser föreslår `q.py` borttag |
+| `bot/discover.py` | Kandidater utanför listan (`data/candidates.json`): Yahoos screener med egna platser per börs, omsökt varje tick medan börsen är öppen (annars var 3:e timme), och insynsköp. Insynsköpen bakom en kandidat sparas i tabellen `insider`. En kurs som inte är från senaste handelsdagen, eller som ligger mer än 10 % från aktiens egna staplar, ger ingen kandidat (`CAND_PRICE_BAND`). En obevakad aktie som rör sig minst 8 % mot index på minst dubbel volym blir triggertypen `kandidat` och läggs på bevakning på prov, högst 2 per dag (`CAND_*` i `bot/config.py`). Efter 5 dagar utan händelser föreslår `q.py` borttag |
 | `bot/hours.py` | Öppettider och helgdagar, båda börserna |
-| `bot/data.py` | Yahoo-kurser, RSS (MFN, Cision, Di, Yahoo), FI:s insynsregister. MFN matchas på bolaget i länken när rubriken saknar namnet. Rubriker med ett annat bolags namn spärras per aktie (`NEWS_EXCLUDE`, t.ex. Volvo Cars för VOLV-B), och en nyhet där bolaget inte står bland rubrikens första fem ord blir "nämns bara" och aldrig stark. Insynsposter räknas om till SEK, märks "osäker" när priset ligger mer än 15 % från aktiens kurs (ingen trigger) och "program" när minst tre personer köpt samma dag till samma pris (triggertypen `insynsprogram`, aldrig stark). Minst tre personer med nettoköp i samma bolag på sju dagar ger triggertypen `insynskluster`, bara den dag klustret bildas eller växer (`INSIDER_*` i `bot/config.py`). Triggertexten bär postens egen valuta så att den inte ändras med växelkursen, och poster som FI makulerat tas bort ur databasen. `rel5` i signalerna är fem dagar mot index. Förhandelskurs i USA för innehavens underliggande (`fetch_premarket`, triggertypen `förhandel` vid minst 3 %), och rubriker för enskilda aktier (`fetch_ticker_news`, `fetch_company_releases`) |
-| `bot/extras.py` | Artikeltext, rapportdatum, FI:s blankningsregister |
+| `bot/data.py` | Yahoo-kurser, RSS (MFN, Cision, Di, Yahoo), FI:s insynsregister. MFN matchas på bolaget i länken när rubriken saknar namnet. Rubriker med ett annat bolags namn spärras per aktie (`NEWS_EXCLUDE`, t.ex. Volvo Cars för VOLV-B), och en nyhet där bolaget inte står bland rubrikens första fem ord blir "nämns bara" och aldrig stark. Insynsposter räknas om till SEK, märks "osäker" när priset ligger mer än 15 % från aktiens kurs (ingen trigger) och "program" när minst tre personer köpt samma dag till samma pris (triggertypen `insynsprogram`, aldrig stark). Minst tre personer med nettoköp i samma bolag på sju dagar ger triggertypen `insynskluster`, bara den dag klustret bildas eller växer (`INSIDER_*` i `bot/config.py`). Triggertexten bär postens egen valuta så att den inte ändras med växelkursen, säger vem som köpt och om det gjorts av en närstående (kolumnen `reporter`), och går bara den dag posten först syns. Poster som FI makulerat eller reviderat (ersatt av en rättelse) tas bort ur databasen. `rel5` i signalerna är fem dagar mot index. Förhandelskurs i USA för innehavens underliggande (`fetch_premarket`, triggertypen `förhandel` vid minst 3 %), och rubriker för enskilda aktier (`fetch_ticker_news`, `fetch_company_releases`) |
+| `bot/extras.py` | Artikeltext, rapportdatum, FI:s blankningsregister, och rapportutfall mot konsensus (vinst per aktie från Yahoo, `data/eps.json`, triggertypen `rapportutfall` den dag utfallet kommer) |
 | `q.py` | Korta svar ur all data, se ovan |
 | `tests/`, `pytest.ini` | Testerna, se Tester |
 | `bot/store.py` | SQLite-lagret: signals, events, news, insider, macro |
 | `bot/rotate.py` | Månadsrotation av dagbok och loggar |
 | `bot/edge.py` | Historiklogg, makro, analytikerändringar, Wikipedia-uppmärksamhet |
-| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, och insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index) |
+| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index), samma uppdelning per marknad, och hur långt aktien redan gått åt affärens håll när varje köp fylldes |
 | `bot/macrocal.py` | Ekonomisk kalender från Yahoo, två gånger per dag (`data/econ.json`). `trade.py` varnar för hävstång dygnet före ett tungt besked |
+| `bot/sec.py` | SEC EDGAR för USA-bolagen på listan, en gång i timmen (`data/sec.json`): nya 8-K blir triggertypen `sec`, köp på öppna marknaden i Form 4 över `SEC_BUY_MIN_USD` blir `insyn`. `q.py sec TICKER` listar dem och `q.py sec TICKER N` läser pressmeddelandet i en 8-K. Kontaktuppgiften i User-Agent läses från `STOCKBOT_SEC_UA` (GitHub-hemlighet) eller filen `~/.config/stockbot/sec_ua` (utanför repot, aldrig i kod eller data). Utan den görs inga anrop |
+| `bot/reddit.py` | Omnämnanden av USA-bolagen på Reddit, en gång i timmen, från ApeWisdoms öppna API utan nyckel (`data/reddit.json`): senaste dygnet mot dygnet innan. Triggertypen `uppmärksamhet` vid minst 20 omnämnanden och 3x dygnet innan (`REDDIT_*` i `bot/config.py`). Högst 5 sidor per timme, och det sparade används om tjänsten inte svarar |
 | `bot/optflow.py` | Optionsflöde för USA-bolagen, en gång i timmen (`data/optflow.json`, dagssummor i databasen). Triggertypen `optioner` |
 | `bot/instruments.py` | Simulering av certifikat, mini futures och optioner, och Avanza-texter. Minis får paritet (1, 10, 100 …) så att en enhet kostar högst 200 kr, och `trade.py` avvisar direkt ett belopp som inte räcker till en enhet |
 | `bot/ledger.py` | Bokföring i SEK med courtage och växlingsavgift |
 | `bot/wake.py` | Extra beslutsrunda vid stark trigger, och frågeläget för `trade.py ask`. Startar den inte (t.ex. ej inloggad) varnar `q.py` och kvoten räknas inte av |
 | `bot/cloud.py` | Molnläge: Postgres i stället för SQLite och CSV, filerna i tabellen `docs`, lås i databasen. `init`, `migrate`, `status` |
-| `bot/exits.py` | Utgångar mellan rundorna (`data/exits.json`): vinstskydd som flyttar upp stoppet när en post varit uppe 4 % (derivat 10 %) och behåller halva toppvinsten (`TRAIL_*` i `bot/config.py`), mål per post och villkorad försäljning på underliggande nivå (`trade.py exit`). Säljskälen börjar med Vinstskydd, Mål eller Villkor |
+| `bot/exits.py` | Utgångar mellan rundorna (`data/exits.json`). Stopp och vinstskydd per post är botens eget val (`trade.py exit --stopp`, `--vinstskydd`), annars gäller botens grundregel i `bot/bots.py` (Termy och Nettan inget, Tessa 10 %; Termys poster från före `legacy_before` behåller de gamla automatiska). Vinstskydd som flyttar upp stoppet när en post varit uppe 4 % (derivat 10 %) och behåller halva toppvinsten (`TRAIL_*` i `bot/config.py`), mål per post och villkorad försäljning på underliggande nivå (`trade.py exit`). Säljskälen börjar med Vinstskydd, Mål eller Villkor |
+| `bot/conds.py` | Villkorade köp mellan rundorna (`data/conds.json`, per bot): ticken håller ordern tills villkoren på underliggande är uppfyllda och instrumentet går att handla, och makulerar den när sista dagen passerat |
 | `bot/lock.py` | Lås så att två tickar eller en tick och `trade.py` aldrig skriver order samtidigt |
 | `bot/bots.py` | Botarna: id, namn, strategi och riskregler per bot, `use()` och `--bot` |
 | `bot/rulebots.py` | Regelbotarna Momo och Indy, som ticken kör (tillståndet i `data/bots/<id>/rules.json`) |
 | `bot/league.py` | Botligan till `q.py bots` och panelen |
-| `docs/molnrunda-fri.md`, `docs/molnrunda-tes.md` | Prompterna till Fritz och Tessas schemalagda molnrundor |
+| `docs/molnrunda-fri.md`, `docs/molnrunda-tes.md` | Prompterna till Nettans och Tessas schemalagda molnrundor |
 | `data/` | `yolobot.db`, `trades.csv`, `orders.csv`, `equity.csv`, `journal.md` (innevarande månad), `latest.json`, cachefiler |
 | `data/STRATEGY.md`, `data/FEATURE_REQUESTS.md`, `data/REFLECTION.md` | Gällande strategi, önskelista och veckoreflektioner (nyaste överst, fliken Veckoreflektion i panelen). Botens eget tillstånd: synkas som dagboken (i molnläge i Supabase), inte i git. Kör ett skript (t.ex. `q.py`) före läsning så att kopian är färsk, och ett efter en ändring så att den skickas. Startversionerna ligger i `seed/` |
 

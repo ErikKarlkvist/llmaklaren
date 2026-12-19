@@ -89,7 +89,9 @@ def positions(trades, equity_rows, marks=None, fx=None, reg=None):
         b0, b1 = _bench(equity_rows, col, p["opened"]), _bench(equity_rows, col, closed or last_ts, last=True)
         ret = p["back"] / p["invested"] - 1 if p["invested"] else 0.0
         bench = b1 / b0 - 1 if b0 and b1 else None
+        d = -1 if spec and (spec.get("direction") in ("BEAR", "SHORT") or spec.get("right") == "PUT") else 1
         out.append({"ticker": p["ticker"], "kind": KINDS.get(p["kind"], p["kind"]), "index": "OMXS30" if mkt == "SE" else "S&P 500",
+                    "market": mkt, "und": spec["underlying"] if spec else p["ticker"], "dir": d,
                     "opened": p["opened"], "closed": closed, "invested": round(p["invested"], 2),
                     "pnl": round(p["back"] - p["invested"], 2), "ret": round(ret, 4),
                     "bench": None if bench is None else round(bench, 4),
@@ -120,9 +122,65 @@ def level(g) -> int:
     return 0 if alpha < 0 and share < C.SIZE_BEAT_DOWN else 1
 
 
+def by_market(rows):
+    """Samma uppdelning per börs: Stockholm och USA var för sig, med verktyg och skäl inom varje. V51: relativ styrka
+    gick 1 av 6 i Stockholm (aktier) men 3 av 7 i USA (certifikat), och det syntes inte i summan per skäl."""
+    out = []
+    for m in C.MARKETS:
+        g = [r for r in rows if r.get("market") == m]
+        if g:
+            out.append({**_group([{**r, "all": C.MARKETS[m]["name"]} for r in g], "all")[0],
+                        "market": m, "by_kind": _group(g, "kind"), "by_why": _group(g, "why")})
+    return out
+
+
+LATE_MOVE = 0.05            # ett köp efter att aktien redan gått så mycket åt affärens håll samma dag räknas som sent
+
+
+def entry_timing(rows, reg=None):
+    """Hur sent kom jag in? För varje position: hur långt underliggande redan hade gått åt affärens håll när köpet
+    fylldes (`pre`, mot gårdagens stängning), vad som var kvar av dagen efter köpet (`rest`), andelen av dagens
+    rörelse som redan skett (`share`, bara när dagen slutade minst 1 % åt affärens håll) och fem dagar före (`t5`).
+    Läses ur tickarnas nyckeltal. Aktier utanför bevakningslistan har inga och hoppas över."""
+    from . import store
+    out = []
+    with store.connect() as db:
+        for r in rows:
+            day = r["opened"][:10]
+            pts = db.execute("SELECT ts, chg, trend5 FROM signals WHERE ticker=? AND ts>=? AND ts<=? ORDER BY ts",
+                             (r.get("und") or r["ticker"], day, day + " 23:59")).fetchall()
+            pts = [(p[0], p[1], p[2]) for p in pts if p[1] is not None]
+            before = [p for p in pts if p[0] <= r["opened"]]
+            if not before and not pts:
+                out.append(r)
+                continue
+            at = before[-1] if before else pts[0]
+            d = r.get("dir", 1)
+            pre, end = d * at[1], d * pts[-1][1]
+            out.append({**r, "pre": round(pre, 4), "rest": round(end - pre, 4),
+                        "share": round(pre / end, 2) if end >= 0.01 else None,
+                        "t5": None if at[2] is None else round(d * at[2], 4)})
+    return out
+
+
+def timing_summary(rows):
+    """Sena köp mot övriga: antal, alfa i snitt och hur många som slog index."""
+    def grp(g):
+        a = [r["alpha"] for r in g if r["alpha"] is not None]
+        return {"n": len(g), "alpha": round(sum(a) / len(a), 4) if a else None, "beat": sum(x > 0 for x in a), "measured": len(a)}
+    timed = [r for r in rows if r.get("pre") is not None]
+    if not timed:
+        return None
+    shares = [r["share"] for r in timed if r.get("share") is not None]
+    return {"n": len(timed), "pre": round(sum(r["pre"] for r in timed) / len(timed), 4),
+            "rest": round(sum(r["rest"] for r in timed) / len(timed), 4),
+            "share": round(sorted(shares)[len(shares) // 2], 2) if shares else None, "share_n": len(shares),   # medianen
+            "late": grp([r for r in timed if r["pre"] >= LATE_MOVE]), "early": grp([r for r in timed if r["pre"] < LATE_MOVE])}
+
+
 def summary(rows, skips=None):
     by_why = [{**g, "level": level(g), "size": C.SIZE_LEVELS[level(g)]} for g in _group(rows, "why")]
-    return {"positions": rows, "by_kind": _group(rows, "kind"), "by_why": by_why,
+    return {"positions": rows, "by_kind": _group(rows, "kind"), "by_why": by_why, "by_market": by_market(rows),
             "total": _group([{**r, "all": "alla"} for r in rows], "all")[0] if rows else None,
             "skips": skip_summary(skips or [])}
 
@@ -170,6 +228,7 @@ def skipped(skips, closes, equity_rows):
         edge = s["dir"] * (move - (b1 / b0 - 1))
         verdict = "missad" if edge > C.SKIP_EDGE else "rätt att avstå" if edge < -C.SKIP_EDGE else "jämnt"
         out.append({"id": s["id"], "ts": s["ts"], "ticker": s["ticker"], "dir": s["dir"], "why": s["why"], "reason": s["reason"],
+                    "market": s["market"],
                     "move": round(move, 4), "edge": round(edge, 4), "days": min(C.SKIP_DAYS, len(days)),
                     "done": len(days) >= C.SKIP_DAYS, "verdict": verdict})
     return out
@@ -179,8 +238,12 @@ def skip_summary(rows):
     def grp(g):
         return {"n": len(g), "edge": round(sum(r["edge"] for r in g) / len(g), 4),
                 "missed": sum(r["verdict"] == "missad" for r in g), "right": sum(r["verdict"] == "rätt att avstå" for r in g)}
-    by = [{"name": w, **grp([r for r in rows if r["why"] == w])} for w in dict.fromkeys(r["why"] for r in rows)]
-    return {"rows": rows, "by_why": sorted(by, key=lambda g: -g["edge"]), "total": grp(rows) if rows else None}
+    def why(g):
+        return sorted(({"name": w, **grp([r for r in g if r["why"] == w])} for w in dict.fromkeys(r["why"] for r in g)),
+                      key=lambda x: -x["edge"])
+    mk = [{"name": C.MARKETS[m]["name"], "market": m, **grp(g), "by_why": why(g)}
+          for m in C.MARKETS for g in [[r for r in rows if r.get("market") == m]] if g]
+    return {"rows": rows, "by_why": why(rows), "by_market": mk, "total": grp(rows) if rows else None}
 
 
 def current(latest: dict):

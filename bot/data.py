@@ -96,6 +96,20 @@ def signals(bars: dict[str, pd.DataFrame], benches: dict[str, pd.DataFrame]) -> 
     return rows
 
 
+def day_stats(df: pd.DataFrame) -> dict | None:
+    """Dagens läge för en aktie, till villkorade köp (bot/conds.py): senaste kurs, rörelsen mot gårdagens stängning
+    och kursen mot dagens VWAP, räknat som i `signals`. Index har ingen volym hos Yahoo, så där är VWAP kursen själv."""
+    today = df[df.index.date == df.index[-1].date()]
+    prev = df[df.index.date < df.index[-1].date()]
+    if today.empty or prev.empty:
+        return None
+    last = float(today["Close"].iloc[-1])
+    vwap = float((today["Close"] * today["Volume"]).sum() / max(today["Volume"].sum(), 1))
+    if not vwap > 0:
+        vwap = last
+    return {"last": last, "chg": last / float(prev["Close"].iloc[-1]) - 1, "vs_vwap": last / vwap - 1}
+
+
 def trend5(df: pd.DataFrame) -> float | None:
     """Rörelsen sedan stängningen fem handelsdagar före dagens."""
     prev = df[df.index.date < df.index[-1].date()]
@@ -219,26 +233,59 @@ def match_news(news: list[dict]) -> list[dict]:
     return out
 
 
-def fetch_insider(days_back: int = 2) -> list[dict]:
-    d = (date.today() - timedelta(days=days_back)).isoformat()
-    r = requests.get(C.FI_INSIDER_URL.format(date=d), timeout=60, headers={"User-Agent": C.USER_AGENT})
-    r.raise_for_status()
-    text = r.content.decode("utf-16")
-    rows = list(csv.DictReader(io.StringIO(text), delimiter=";"))
+def _num(raw) -> float:
+    return float((raw or "0").replace(",", ".").replace("\xa0", "").replace(" ", ""))
+
+
+def parse_insider(content: bytes) -> list[dict]:
+    """FI:s CSV-export till poster. `reporter` är den anmälningsskyldige när affären gjorts av en närstående (ofta ett
+    bolag, t.ex. Investor för en styrelseledamot i EQT), annars tom: då har personen handlat själv."""
     out = []
-    for row in rows:
+    for row in csv.DictReader(io.StringIO(content.decode("utf-16")), delimiter=";"):
         try:
-            vol = float((row.get("Volym") or "0").replace(",", ".").replace("\xa0", "").replace(" ", ""))
-            price = float((row.get("Pris") or "0").replace(",", ".").replace("\xa0", "").replace(" ", ""))
+            vol, price = _num(row.get("Volym")), _num(row.get("Pris"))
         except ValueError:
             continue
+        related = (row.get("Närstående") or "").strip().lower() == "ja"
         out.append({
             "published": iso_date(row.get("Publiceringsdatum", "")), "issuer": row.get("Emittent", ""),
-            "person": row.get("Person i ledande ställning", ""), "role": row.get("Befattning", ""),
+            "person": row.get("Person i ledande ställning", ""), "role": (row.get("Befattning") or "").replace("\xa0", " "),
+            "reporter": (row.get("Anmälningsskyldig") or "").strip() if related else "",
             "type": row.get("Karaktär", ""), "volume": vol, "price": price, "currency": row.get("Valuta", ""),
             "value": round(vol * price), "status": row.get("Status", ""),
         })
     return out
+
+
+def fetch_insider(days_back: int = 2) -> list[dict]:
+    d = (date.today() - timedelta(days=days_back)).isoformat()
+    r = requests.get(C.FI_INSIDER_URL.format(date=d), timeout=60, headers={"User-Agent": C.USER_AGENT})
+    r.raise_for_status()
+    return parse_insider(r.content)
+
+
+def fetch_insider_person(name: str) -> list[dict]:
+    """Alla poster i FI:s register för en person i ledande ställning (flera år bakåt), nyaste först."""
+    r = requests.get(C.FI_INSIDER_SEARCH, timeout=60, headers={"User-Agent": C.USER_AGENT},
+                     params={"SearchFunctionType": "Insyn", "PersonILedandeStällningNamn": name, "button": "export"})
+    r.raise_for_status()
+    return sorted(parse_insider(r.content), key=lambda x: x["published"], reverse=True)
+
+
+def insider_void(r) -> bool:
+    """Poster som inte längre gäller: makulerade, och "Reviderad" som FI sätter på en post som ersatts av en rättelse
+    (SECU-B 2026-12-17: ett förvärv på 4,5 MSEK rättades till en avyttring 1,5 timme senare)."""
+    s = (r.get("status") or "").lower()
+    return "makulerad" in s or "reviderad" in s
+
+
+def insider_who(e) -> str:
+    """"Marcus Wallenberg (Styrelseledamot), via närstående Investor Aktiebolag": vem som står bakom ett nettoköp."""
+    who = f"{e['person']} ({e['role']})" if e.get("person") else e["role"]
+    via = e.get("via") or []
+    if via:
+        who += f", {'delvis ' if e.get('own') else ''}via närstående {' och '.join(via)}"
+    return who
 
 
 def match_insider(rows: list[dict]) -> list[dict]:
@@ -282,17 +329,23 @@ def insider_net_buys(rows: list[dict]) -> list[dict]:
     """Nettoköp per aktie och person: förvärv minus avyttringar i postens valuta (`value`). Någon som köper och säljer
     lika mycket samma dag (växling mellan egna depåer, lösen av derivat) har inte ökat sitt innehav. Rader från
     insider_clean ger också `value_sek` (None om valutan saknar kurs), och flaggan följer med: "osäker" om någon av
-    personens poster är osäker, annars "program" om någon är det. Makulerade poster räknas inte."""
+    personens poster är osäker, annars "program" om någon är det. Makulerade och reviderade poster räknas inte.
+    `via` är de närstående som köpt åt personen och `own` om personen också köpt själv (se insider_who)."""
     net: dict[tuple, dict] = {}
     for r in rows:
         typ = r["type"].lower()
         sign = 1 if "förvärv" in typ else -1 if "avyttring" in typ else 0
-        if not sign or "makulerad" in (r.get("status") or "").lower():
+        if not sign or insider_void(r):
             continue
         e = net.setdefault((r["ticker"], r["person"], r["currency"]),
                            {"ticker": r["ticker"], "person": r["person"], "role": r["role"], "currency": r["currency"],
-                            "value": 0, "value_sek": 0, "flag": "", "first": r["published"][:10]})
+                            "value": 0, "value_sek": 0, "flag": "", "first": r["published"][:10], "via": [], "own": False})
         e["value"] += sign * r["value"]
+        if sign > 0:                                    # vem köpte: personen själv eller en närstående (bolag)
+            rep = r.get("reporter") or ""
+            e["own"] = e["own"] or not rep
+            if rep and rep not in e["via"]:
+                e["via"].append(rep)
         sek = r.get("value_sek", r["value"] if r["currency"] == "SEK" else None)
         e["value_sek"] = None if sek is None or e["value_sek"] is None else e["value_sek"] + sign * sek
         e["first"] = min(e["first"], r["published"][:10])

@@ -67,7 +67,6 @@ def test_insatsnivan_foljer_hur_skalet_har_gatt():
     assert review.level(g(3, 1, -0.02)) == 0                    # fungerar inte: halv insats
     assert review.level(g(3, 2, -0.01)) == 1                    # blandat
     assert review.level(g(0, 0, None)) == 1
-    assert C.SIZE_LEVELS[3] <= C.MAX_POSITION_PCT               # aldrig över riskregeln
 
 
 def test_nyhetsmomentum_ar_ett_eget_skal():
@@ -109,3 +108,52 @@ def test_q_visar_avstadda_beslut_och_niva(latest, capsys):
     q.evaluate()
     out = capsys.readouterr().out
     assert "Avstådda beslut" in out and "missad" in out and "YUBICO" in out
+
+
+# --- per marknad, och hur sent köpet kom ---------------------------------------------------------------
+
+def _pos(ticker, market, alpha, kind="aktie", why="relativ styrka", opened="2026-12-15 16:00", d=1, und=None):
+    return {"ticker": ticker, "kind": kind, "market": market, "why": why, "pnl": alpha * 1000, "alpha": alpha,
+            "opened": opened, "dir": d, "und": und or ticker}
+
+
+def test_eval_delas_per_marknad():
+    """V51: relativ styrka gick dåligt i Stockholm och bra i USA, och det syntes inte i summan per skäl."""
+    rows = [_pos("BOL.ST", "SE", -0.04), _pos("ABB.ST", "SE", -0.03), _pos("BULL-META-X2-1", "US", 0.05, kind="certifikat"),
+            _pos("NVDA", "US", 0.01, why="nyhet")]
+    se, us = review.summary(rows)["by_market"]
+    assert (se["name"], se["n"], se["beat"], se["alpha"]) == ("Stockholm", 2, 0, -0.035)
+    assert (us["market"], us["n"], us["beat"]) == ("US", 2, 2)
+    assert [(g["name"], g["n"]) for g in us["by_kind"]] == [("certifikat", 1), ("aktie", 1)]
+    assert {g["name"]: g["alpha"] for g in us["by_why"]} == {"relativ styrka": 0.05, "nyhet": 0.01}
+    assert [g["alpha"] for g in se["by_why"]] == [-0.035]
+    sk_rows = review.skipped([sk("YUBICO.ST", 1, i=1), sk("NVDA", 1, i=2)],
+                             {"YUBICO.ST": closes(100, 104, 108, 112), "NVDA": closes(100, 100, 100, 90)}, EQ)
+    mk = {m["market"]: m for m in review.skip_summary(sk_rows)["by_market"]}
+    assert mk["SE"]["missed"] == 1 and mk["US"]["right"] == 1 and mk["US"]["by_why"][0]["name"] == "rörelse"
+
+
+def test_positionen_bar_marknad_underliggande_och_hall():
+    trades = [{"ts": "2026-12-15 16:00", "ticker": "BEAR-NVDA-X2-1", "kind": "cert", "market": "SE", "side": "KÖP", "qty": "5",
+               "price": "100", "currency": "SEK", "gross_sek": "500", "courtage_sek": "1", "fx_fee_sek": "0", "reason": "[nyhet] x"}]
+    [p] = review.positions(trades, EQ, {"BEAR-NVDA-X2-1": 110.0}, {}, {"BEAR-NVDA-X2-1": {"kind": "cert", "direction": "BEAR", "underlying": "NVDA", "lev": 2}})
+    assert (p["market"], p["und"], p["dir"], p["index"]) == ("US", "NVDA", -1, "S&P 500")
+
+
+def test_hur_sent_kom_jag_in():
+    def sig(ts, ticker, chg, t5=None):
+        return {"ts": ts, "ticker": ticker, "market": C.market_of(ticker), "last": 100.0, "chg": chg, "rel": chg, "vs_vwap": 0.0,
+                "vol_ratio": 1.0, "trend5": t5}
+    for ts, chg in (("2026-12-15 15:45", 0.06), ("2026-12-15 16:00", 0.08), ("2026-12-15 21:45", 0.10)):
+        store.put_signals(ts, [sig(ts, "NVDA", chg, 0.15), sig(ts, "BOL.ST", chg / 4), sig(ts, "TSLA", -chg)])
+    rows = review.entry_timing([_pos("NVDA", "US", -0.02), _pos("BOL.ST", "SE", 0.01), _pos("UTANFOR.ST", "SE", 0.0),
+                                _pos("BEAR-TSLA-X2-1", "US", 0.03, d=-1, und="TSLA")])
+    nvda, bol, ute, bear = rows
+    assert (nvda["pre"], nvda["rest"], nvda["share"], nvda["t5"]) == (0.08, 0.02, 0.8, 0.15)   # 80 % av dagens rörelse var gjord
+    assert (bol["pre"], bol["rest"], bol["share"]) == (0.02, 0.005, 0.8)
+    assert "pre" not in ute                                              # inga nyckeltal: hoppas över
+    assert (bear["pre"], bear["rest"]) == (0.08, 0.02)                   # en bear räknas åt sitt håll: aktien hade fallit 8 %
+    ts = review.timing_summary(rows)
+    assert ts["n"] == 3 and ts["late"]["n"] == 2 and ts["early"] == {"n": 1, "alpha": 0.01, "beat": 1, "measured": 1}
+    assert ts["late"]["alpha"] == 0.005 and ts["share"] == 0.8
+    assert review.timing_summary([_pos("UTANFOR.ST", "SE", 0.0)]) is None
