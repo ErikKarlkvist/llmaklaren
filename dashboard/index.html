@@ -477,7 +477,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
     <h1 class="sr-only">LLMäklaren – Yolobots papperstrading, inga riktiga pengar</h1>
       <div class="views"><button type="button" class="views-btn" id="views-btn" aria-expanded="false" aria-controls="views-menu">Inställningar <span class="cnt" id="views-count"></span> ▾</button>
         <div class="views-menu" id="views-menu" role="dialog" aria-label="Inställningar" hidden>
-          <section class="msec"><h3>Börser</h3><div class="chips" id="chips"><span class="chip tier">Nivå 0 kr/mån</span></div></section>
+          <section class="msec"><h3>Börser</h3><div class="chips" id="chips"></div></section>
           <section class="msec"><h3>Bot och tema</h3><div class="pick" id="pick" role="group" aria-label="Välj bot och tema"></div></section>
           <section class="msec"><h3>Vyer</h3><div id="views-list"></div></section>
         </div></div>
@@ -749,7 +749,7 @@ function render(d) {
   const names = { SE: "Stockholm", US: "New York" };
   const who = d.view_missing ? `<span class="chip">Ingen data för ${esc(skinById(skinId).bot)} än · visar Termy</span>`
     : d.view && d.view !== "main" ? `<span class="chip">Visar ${esc(d.view_name)} · ${d.view_kind === "regel" ? "regelbot" : "LLM-bot"}</span>` : "";
-  $("chips").innerHTML = who + `<span class="chip tier">Nivå ${esc(d.tier)}</span>` +
+  $("chips").innerHTML = who +
     Object.entries(d.markets || {}).map(([k, m]) => `<span class="chip"><span class="dot${m.status === "öppen" ? " open" : ""}"></span>${esc(names[k] || k)} · ${m.status === "öppen" ? esc(m.hours) : esc(m.status)}</span>`).join("") +
     (d.fx?.USD ? `<span class="chip">USD/SEK ${num(d.fx.USD, 3)}</span>` : "");
   const openNow = Object.entries(d.markets || {}).filter(([, m]) => m.status === "öppen").map(([k]) => names[k] || k);
@@ -763,7 +763,7 @@ function render(d) {
     <div class="stat"><span class="label">S&amp;P 500 samma period</span><span class="v ${sign(d.bench_us)}">${pct(d.bench_us, 2)}</span><span class="s">${vs(d.bench_us)}</span></div>
     <div class="stat"><span class="label">Kassa</span><span class="v">${kr(d.cash)}</span><span class="s">${d.positions.length} innehav</span></div>
     <div class="stat"><span class="label">Betalda avgifter</span><span class="v down">${kr(d.fees_paid, 2)}</span><span class="s">${d.trades.length} affärer</span></div>
-    <div class="stat goal"><span class="label">Månadsmål ${esc(d.month)} · ${kr(d.goal)} vinst${d.view && d.view !== "main" ? " (bara Termys månad låser upp nivån)" : " låser upp 100 kr/mån"}</span>
+    <div class="stat goal"><span class="label">Månadsmål ${esc(d.month)} · ${kr(d.goal)} vinst</span>
       <div class="goal-row"><span class="v ${sign(d.month_pnl)}">${(d.month_pnl > 0 ? "+" : "") + kr(d.month_pnl, 2)}</span><span class="s">av ${kr(d.goal)} · ${Math.round(Math.max(0, prog) * 100)} %</span></div>
       <div class="meter" aria-label="Framsteg mot månadsmålet"><i class="${prog < 0 ? "neg" : ""}" style="width:${Math.abs(prog) * 100}%"></i></div>
       <div class="ticks"><span>0</span><span>250</span><span>500</span><span>750</span><span>1 000 kr</span></div></div>`;

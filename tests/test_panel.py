@@ -246,7 +246,7 @@ def test_gammal_data_json_och_trasiga_installningar_slacker_inte_panelen(site, b
     page.goto(site)
     page.wait_for_function("document.querySelector('#stats .stat') !== null", timeout=10_000)
     page.wait_for_timeout(500)
-    assert "Kunde inte läsa" not in page.inner_text("#stats") and "10" in page.inner_text("#stats")
+    assert "Kunde inte läsa" not in page.inner_text("#stats") and "MÅNADSMÅL" in page.inner_text("#stats").upper()
     assert page.evaluate("window.hacked") is None
     page.close()
     assert not errors, errors

@@ -83,7 +83,7 @@ for _name in ("STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md"):
 TZ = ZoneInfo("Europe/Stockholm")       # bokföringens klocka
 
 START_CASH = 10_000.0                   # SEK
-MONTHLY_GOAL = 1_000.0                  # kr vinst per månad låser upp 100 kr/mån-nivån
+MONTHLY_GOAL = 1_000.0                  # målet: kr vinst på en kalendermånad. Låser inte upp något (2026-12-19)
 
 # Marknader. Tiderna är lokal tid på respektive börs (kontinuerlig handel).
 MARKETS = {

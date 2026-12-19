@@ -8,11 +8,11 @@ Kod: https://github.com/ErikKarlkvist/llmaklaren (publikt repo, mappen är en gi
 
 ## Regler (överenskomna med Erik)
 - Startkapital 10 000 kr, startdatum 2026-11-26. December 2026 är första mätmånaden.
-- **1 000 kr vinst på en kalendermånad** efter avgifter låser upp nivån 100 kr/månad (betalda datakällor). Flytten till molnet gjordes redan 2026-12-02, eftersom den var gratis: tick i GitHub Actions, data i Supabase och beslutsrundan som schemalagd molnuppgift i Claude.
+- **Målet är 1 000 kr vinst på en kalendermånad** efter avgifter. Det låser inte upp något (ändrat med Erik 2026-12-19): vi bygger det vi vill när vi vill, också sådant som kostar pengar om Erik säger ja. Allt körs i molnet sedan 2026-12-02: tick i GitHub Actions, data i Supabase och beslutsrundan som schemalagd molnuppgift i Claude.
 - Det verkliga måttet är att slå OMXS30 och S&P 500 efter avgifter. Jaga inte målet med högre risk än strategin tillåter.
 - Hävstångscertifikat, mini futures och köpta optioner är tillåtna. Utfärdade optioner är inte tillåtna.
 - Varje affär loggas med exakt vad man hade lagt in på Avanza (kolumnen `avanza` i `data/trades.csv`).
-- Erik och Claude går igenom `data/FEATURE_REQUESTS.md` med jämna mellanrum. Gratisfunktioner får byggas direkt.
+- Erik och Claude går igenom `data/FEATURE_REQUESTS.md` med jämna mellanrum. Gratisfunktioner får byggas direkt, och det som kostar pengar när Erik sagt ja.
 
 ## Botarna (sedan 2026-12-11)
 Fem botar tävlar mot varandra, var och en med en papperportfölj på 10 000 kr från sin egen start (`bot/bots.py`). De delar grunddatan (kurser, nyheter, insyn, triggers, makro, kandidater, bevakningslistan) men har egen bokföring, dagbok, strategi, önskelista, repliker, tips och frågor, och vet inte om varandra.

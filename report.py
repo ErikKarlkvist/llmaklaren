@@ -212,7 +212,6 @@ def main():
         "generated_at": datetime.now(C.TZ).replace(microsecond=0).isoformat(),   # med tidszon, för panelens "nästa koll"
         "markets": {m: {**v, "status": hours.status(m), "hours": hours.hours_today(m)}
                     for m, v in latest.get("markets", {}).items()}, "fx": fx,
-        "tier": "0 kr/mån",
         **mine,
         "macro": latest.get("macro", {}),
         "analyst": latest.get("analyst", [])[:10],

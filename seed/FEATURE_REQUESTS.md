@@ -103,10 +103,10 @@ Faser:
 
 Montrose MCP ger inga kurser eller nyheter (se Utrett och bortvalt), så datakällorna behövs i alla faser.
 
-## 100 kr/mån (låses upp vid 1 000 kr vinst på en månad)
-Flytten till molnet låg här, men görs nu utan kostnad med GitHub Actions och Supabases gratisnivå (se "Molnet: kvar att göra").
+## Kostar pengar (byggs när Erik säger ja)
+Ingen nivå behöver låsas upp längre (2026-12-19): månadsmålet på 1 000 kr är bara ett mål.
 - **[H lätt] Automatisk klassning av varje pressmeddelande** med en liten modell (Haiku) direkt när det publiceras.
 
-## Senare nivåer
+## Kostar mer
 - **[M svår] Betald intradagsdata** med säkrare tidsstämplar än Yahoo.
 - **[M svår] Börsdata API** för nyckeltal och analytikerförväntningar.
