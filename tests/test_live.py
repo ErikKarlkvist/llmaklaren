@@ -84,7 +84,7 @@ def test_monty_borjar_utan_historik_med_egen_strategi_och_syns_i_panelen(offline
     v = d["views"]["mon"]
     assert v["live"] == "Montrose" and d["views"]["fri"]["live"] is None and d.get("live") is None
     assert v["trades"] == [] and v["positions"] == [] and v["equity"] == C.START_CASH     # inget av Nettans följer med
-    assert "riktigt konto hos Montrose" in v["strategy_md"] and "Nettan" not in v["strategy_md"]
+    assert "riktigt konto hos Montrose" in v["strategy_md"] and "Ärvd från Nettan" in v["strategy_md"] and "certifikat inte finns" in v["strategy_md"]
     assert v["rules"]["courtage"].startswith("0,15") and v["rules"]["slippage"] == 0.0
     assert [b["name"] for b in d["bots"]] == ["Termy", "Nettan", "Monty", "Tessa", "Momo", "Indy"]
     text = (C.ROOT / "docs" / "molnrunda-mon.md").read_text(encoding="utf-8")
