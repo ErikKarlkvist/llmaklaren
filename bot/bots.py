@@ -3,6 +3,7 @@ portfölj på 10 000 kr, med egen bokföring, dagbok, strategi, önskelista, rep
 
   main      Termy  LLM med vårt regelverk (data/STRATEGY.md). Den ursprungliga boten, data direkt i data/.
   fri       Nettan  LLM med helt eget omdöme: bara de hårda riskspärrarna, ingen automatisk stopp, egen strategi.
+  mon       Monty  Nettans upplägg mot ett riktigt konto hos Montrose: boten förbereder ordern, Erik godkänner den.
   tes       Tessa  LLM som läser djupt och tänker långsiktigt: en tes per innehav, en runda om dagen.
   momentum  Momo   Regel: de fem starkaste aktierna i bevakningslistan på 12-1 månader, ombalanseras månadsvis.
   index     Indy   Regel: köp och behåll 50/50 OMXS30 och S&P 500. Golvet efter avgifter som alla ska slå.
@@ -16,10 +17,15 @@ tick.py och report.py körs alltid som Termy (main).
 Riktmärkena för storlek (derivat, köp per vecka) är desamma för alla och är varningar, inga spärrar (2026-12-19).
 `rounds` är tiderna (svensk tid) för botens egen schemalagda molnrunda, och måste följa uppgiften i Claude. Den
 används bara till "nästa koll" i panelen. Utan `rounds` gäller Termys SCHEDULED_ROUNDS.
+`live` är mäklaren för en bot som handlar på ett riktigt konto. Då fyller ticken aldrig botens order: de väntar
+tills Erik godkänt dem hos mäklaren och rundan bokför det verkliga avslutet (`trade.py filled`). Boten själv kan
+inte lägga en order: mäklarens koppling förbereder den bara. `fees` är mäklarens avgifter, annars bot/config.py.
 """
+import json
 import os
 import sys
 import time
+from datetime import date, datetime, timedelta
 from contextlib import contextmanager
 
 from . import config as C
@@ -33,6 +39,13 @@ BOTS = {
     "fri": {"name": "Nettan", "kind": "llm", "risk": "valfri",
             "strategy": "Helt eget omdöme. Samma data, inga strategiregler, skriver sin egen strategi.",
             "rounds": ["10:00", "13:00", "16:00", "17:00", "19:00", "21:00"],
+            "rules": {"stop": None, "stop_deriv": None, "trail": False}},
+    # Monty (2026-12-20, med Erik): Nettans upplägg utan hennes historik, mot Eriks konto hos Montrose. Bara aktier
+    # och börshandlade fonder. Avgifterna är Montroses lägsta nivå (Access) enligt prislistan 2026-12-10.
+    "mon": {"name": "Monty", "kind": "llm", "risk": "valfri", "live": "Montrose",
+            "strategy": "Nettans upplägg mot ett riktigt konto hos Montrose. Förbereder ordern, Erik godkänner.",
+            "rounds": ["10:15", "15:45", "19:15"],
+            "fees": {"rate": 0.0015, "min_sek": 1.0, "max_sek": {"SE": 99.0}, "fx": 0.0012},
             "rules": {"stop": None, "stop_deriv": None, "trail": False}},
     "tes": {"name": "Tessa", "kind": "llm", "risk": "medel",
             "strategy": "Läser djupt och tänker långsiktigt: en tes per innehav, veckor till månader.",
@@ -62,6 +75,58 @@ def name(bot=None) -> str:
 def rounds(bot=None):
     """Botens egna rundtider, eller None för Termys schema (SCHEDULED_ROUNDS)."""
     return BOTS.get(bot or current(), {}).get("rounds")
+
+
+def live(bot=None):
+    """Mäklaren om boten handlar på ett riktigt konto (order väntar på Eriks godkännande), annars None."""
+    return BOTS.get(bot or current(), {}).get("live")
+
+
+def fees(bot=None):
+    """Botens egna avgifter (en riktig mäklares prislista), eller None för de antagna i bot/config.py."""
+    return BOTS.get(bot or current(), {}).get("fees")
+
+
+LIVE_DAYS, LIVE_WARN = 90, 14        # mäklarens koppling gäller i 90 dagar och måste sedan slås på igen av Erik
+
+
+def _broker_file():
+    return C.bot_dir() / "broker.json"
+
+
+def connected(day: str | None = None) -> str:
+    """Sparar dagen då Erik slog på (eller förnyade) mäklarens koppling. Ger dagen den går ut."""
+    d = date.fromisoformat(day) if day else datetime.now(C.TZ).date()
+    _broker_file().write_text(json.dumps({"connected": d.isoformat()}), encoding="utf-8")
+    return (d + timedelta(days=LIVE_DAYS)).isoformat()
+
+
+def renewal(today: date | None = None):
+    """(sista dag, dagar kvar) för mäklarens koppling, eller None om boten saknar riktigt konto eller dagen är okänd."""
+    if not live():
+        return None
+    try:
+        d = date.fromisoformat(json.loads(_broker_file().read_text(encoding="utf-8"))["connected"])
+    except (OSError, ValueError, KeyError):
+        return None
+    end = d + timedelta(days=LIVE_DAYS)
+    return end.isoformat(), (end - (today or datetime.now(C.TZ).date())).days
+
+
+def renewal_line(today: date | None = None) -> str | None:
+    """Raden om kopplingen till q.py: en påminnelse de sista LIVE_WARN dagarna, och ett larm när den gått ut."""
+    if not live():
+        return None
+    r = renewal(today)
+    if r is None:
+        return (f"OBS: okänt när kopplingen till {live()} slogs på. Erik: kör trade.py --bot {current()} connected ÅÅÅÅ-MM-DD.")
+    end, left = r
+    if left < 0:
+        return f"OBS: kopplingen till {live()} gick ut {end}. Erik måste slå på den igen hos {live()} och köra trade.py --bot {current()} connected."
+    if left <= LIVE_WARN:
+        return (f"OBS: kopplingen till {live()} går ut {end}, om {left} dagar. Påminn Erik: slå på den igen hos {live()} och kör "
+                f"trade.py --bot {current()} connected.")
+    return f"Kopplingen till {live()} gäller till {end} ({left} dagar kvar)."
 
 
 def rule(key, bot=None, opened=None):

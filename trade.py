@@ -12,6 +12,9 @@
   idag och nästa handelsdag). T.ex. trade.py buy JBL 1 "[rapport] drift dag ett" --vwap --efter 20:30
   python trade.py sell <ticker eller instrument-id> <antal|all> "motivering"
   python trade.py cancel <order-id>
+  python trade.py --bot mon filled <order-id> <kurs> [antal] [--courtage KR]   bokför ett verkligt avslut hos mäklaren (bara en bot
+                                                                      med riktigt konto: där är buy och sell förslag som Erik godkänner)
+  python trade.py --bot mon connected [ÅÅÅÅ-MM-DD]                   Erik har slagit på eller förnyat mäklarens koppling (gäller 90 dagar)
   python trade.py exit                                                utgångar som ticken sköter: stopp, vinstskydd, mål, villkor
   python trade.py exit TICKER [--mål 10] [--under 640] [--över 700]   sälj allt vid +10 % från inköp, eller när underliggande
                                                                       aktie bryter nivån (fylls när instrumentet går att handla)
@@ -36,7 +39,7 @@
   python trade.py ask --later "fråga"                                 frågan väntar till nästa runda (utan text: öppna frågor)
   python trade.py answer <fråge-id> "svar"                            boten svarar på en fråga
 
-  --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, tes. Samma som STOCKBOT_PORTFOLIO.
+  --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, mon, tes. Samma som STOCKBOT_PORTFOLIO.
   python trade.py --bot fri round                                     första steget i Nettans runda: härifrån stoppas trade.py
                                                                       och q.py som inte har --bot fri (i tre timmar)
   Regelbotarna (momentum, index) handlar bara själva i ticken. Bevakningslistan är gemensam och ändras bara av Termy.
@@ -521,7 +524,8 @@ def buy(tk, qty, reason):
     cur = C.MARKETS[mkt]["currency"]
     note(f"KÖP {qty} {tk} (~{px:.2f} {cur}): {reason}")
     when = "nästa tick" if hours.is_open(mkt) else f"första tick när {C.MARKETS[mkt]['name']} öppnar"
-    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls vid {when}")
+    when = f"när Erik godkänt den hos {B.live()}" if B.live() else when
+    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls {'' if B.live() else 'vid '}{when}")
     total = pos.get(tk, {}).get("qty", 0) * px * rate + pending_for(tk, prices, fx)      # innehav + allt som väntar, med den här
     if total > eq * C.BIG_POSITION_PCT:
         warn(f"{total / eq:.0%} av portföljen i en aktie (innehav och väntande köp). Inget tak, men en enda nyhet avgör då månaden.")
@@ -578,7 +582,7 @@ def sell(tk, qty, reason):
         sys.exit(f"Nej: äger {pos.get(tk, {}).get('qty', 0)} {tk}")
     o = L.add_order(tk, "SÄLJ", qty, reason)
     note(f"SÄLJ {qty} {tk}: {reason}")
-    print(f"Order {o['id']} lagd: SÄLJ {qty} {tk}, fylls vid nästa tick")
+    print(f"Order {o['id']} lagd: SÄLJ {qty} {tk}, fylls " + (f"när Erik godkänt den hos {B.live()}" if B.live() else "vid nästa tick"))
 
 
 EXIT_FLAGS = {"--mål": "target", "--mal": "target", "--under": "under", "--över": "over", "--over": "over",
@@ -690,6 +694,29 @@ def cancel(oid):
     sys.exit("Hittade ingen väntande order med det id:t")
 
 
+def filled(args):
+    """Bokför ett verkligt avslut hos mäklaren: `filled ORDER-ID KURS [ANTAL] [--courtage KR]`. Bara för en bot med
+    riktigt konto, och bara det som faktiskt står i mäklarens transaktioner."""
+    if not B.live():
+        sys.exit(f"Nej: {B.name()} är en papperportfölj. Där fyller ticken ordern själv.")
+    args, fee = list(args), None
+    if "--courtage" in args:
+        i = args.index("--courtage")
+        fee = float(args[i + 1].replace(",", "."))
+        del args[i:i + 2]
+    if len(args) < 2:
+        sys.exit("Använd: trade.py --bot ID filled ORDER-ID KURS [ANTAL] [--courtage KR]")
+    _, fx = latest()
+    try:
+        t = L.fill_real(args[0], float(args[1].replace(",", ".")), fx, int(args[2]) if len(args) > 2 else None, fee)
+    except (ValueError, KeyError) as ex:
+        sys.exit(f"Nej: {ex}")
+    note(f"AVSLUT {t['side']} {t['qty']} {t['ticker']} à {t['price']:.2f} {t['currency']} hos {B.live()}, "
+         f"courtage {t['courtage_sek']:.2f} kr: {t['reason']}")
+    print(f"Bokfört: {t['side']} {t['qty']} {t['ticker']} à {t['price']:.2f} {t['currency']} = {t['gross_sek']:.2f} kr, "
+          f"courtage {t['courtage_sek']:.2f} kr, växling {t['fx_fee_sek']:.2f} kr. Kassa {t['cash_after']:.2f} kr.")
+
+
 def watch(args):
     if args and B.current() != "main":
         sys.exit("Nej: bevakningslistan är gemensam grunddata och ändras bara av Termy. Du kan ändå handla aktier utanför den "
@@ -752,7 +779,7 @@ def status():
     print(f"Köp denna vecka: {buys_this_week()}/{C.MAX_BUYS_PER_WEEK}")
 
 
-ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit")
+ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit", "filled")
 
 if __name__ == "__main__":
     a = B.take_flag(sys.argv[1:])
@@ -767,6 +794,10 @@ if __name__ == "__main__":
             sys.exit(f"Nej: {ex}")
     if cmd in ORDER_CMDS and B.current() in B.RULE_BOTS:
         sys.exit(f"Nej: {B.name()} är en regelbot och handlar bara själv i ticken (bot/rulebots.py).")
+    if B.live() and cmd in ("cert", "mini", "option"):
+        sys.exit(f"Nej: {B.name()} handlar på ett riktigt konto hos {B.live()} och bara aktier och börshandlade fonder (buy, sell).")
+    if B.live() and cond:
+        sys.exit(f"Nej: villkorade köp går inte hos {B.live()}, där varje order godkänns för hand. Lägg förslaget när villkoret är uppfyllt.")
     # order får inte läggas mitt i en tick som fyller och skriver om orders.csv
     with lock.held() if cmd in ORDER_CMDS else nullcontext():
         COND = (*cond_check(cmd, a, cond), cond) if cond else None
@@ -782,6 +813,16 @@ if __name__ == "__main__":
             sell(a[1], a[2], a[3])
         elif cmd == "cancel":
             cancel(a[1])
+        elif cmd == "filled":
+            filled(a[1:])
+        elif cmd == "connected":
+            if not B.live():
+                sys.exit(f"Nej: {B.name()} har ingen mäklarkoppling.")
+            try:
+                end = B.connected(a[1] if len(a) > 1 else None)
+            except ValueError:
+                sys.exit("Använd: trade.py --bot ID connected [ÅÅÅÅ-MM-DD]")
+            print(f"Kopplingen till {B.live()} gäller till {end}. q.py påminner de sista {B.LIVE_WARN} dagarna.")
         elif cmd == "exit":
             exit_plan(a[1:])
         elif cmd == "note":
@@ -807,3 +848,6 @@ if __name__ == "__main__":
             print(f"Runda för {B.name()} ({B.current()}): trade.py och q.py utan --bot {B.current()} stoppas nu i tre timmar.")
         else:
             sys.exit(f"Okänt kommando: {cmd}. Kör trade.py utan argument för hjälp.")
+        if B.live() and cmd in ("buy", "sell"):
+            print(f"OBS: det här är ett förslag, ingen order. Förbered den hos {B.live()} med mäklarens koppling och ge Erik länken. "
+                  f"Den bokförs först när den står i {B.live()}s transaktioner: trade.py --bot {B.current()} filled ORDER-ID KURS [ANTAL].")

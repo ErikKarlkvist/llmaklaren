@@ -30,6 +30,13 @@
   --plan: oklch(0.74 0.2 320); --added: oklch(0.8 0.12 215);
   --font-display: "Press Start 2P", var(--font-mono); --dsize: 0.8; --radius: 0; --radius-chip: 0;
 }
+[data-skin=skarp] {
+  --bg: #071013; --bg-panel: #0e1c21; --bg-hover: #16292f; --grid: #0a161a; --border: #1f3a42; --border-strong: #2f5661;
+  --fg: #f2f7f6; --fg-body: #d3e0df; --fg-muted: #98b0b1; --fg-faint: #6c8789;
+  --accent: oklch(0.8 0.15 55); --on-accent: #071013; --warn: oklch(0.86 0.14 95); --danger: oklch(0.68 0.2 20);
+  --plan: oklch(0.78 0.12 320); --added: oklch(0.8 0.11 200);
+  --font-display: var(--font-mono); --dsize: 1; --radius: 2px; --radius-chip: 2px;
+}
 [data-skin=klot] {
   --bg: #050b18; --bg-panel: #0b1529; --bg-hover: #13213c; --grid: #081120; --border: #1b2c4b; --border-strong: #2b4169;
   --fg: #eef5ff; --fg-body: #c6d4ea; --fg-muted: #8ba1c4; --fg-faint: #6a80a6;
@@ -572,7 +579,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 
   </div>
 
-  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, courtage 0,25 % (min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. Inget här är investeringsråd.</p>
+  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, courtage 0,25 % (min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. <span id="live-foot" hidden>Monty är undantaget: ett riktigt konto hos Montrose, där boten bara förbereder ordern, Erik godkänner den själv och affären bokförs till den kurs som faktiskt gällde (courtage 0,15 %, växling 0,12 %).</span> Inget här är investeringsråd.</p>
 </main>
 
 <script>
@@ -669,7 +676,7 @@ function chart(series, start) {
 }
 
 // Botligan: alla botar från sin egen start på 10 000 kr. Färgerna är temats variabler, så alla fem teman följer med.
-const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", tes: "var(--added)", momentum: "var(--warn)", index: "var(--fg-muted)" };
+const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", mon: "var(--fg)", tes: "var(--added)", momentum: "var(--warn)", index: "var(--fg-muted)" };
 function leagueChart(bots, start) {
   const live = bots.filter(b => Array.isArray(b.series) && b.series.length);
   const days = [...new Set(live.flatMap(b => b.series.map(p => p.d)))].sort();
@@ -749,7 +756,10 @@ function render(d) {
   const names = { SE: "Stockholm", US: "New York" };
   const who = d.view_missing ? `<span class="chip">Ingen data för ${esc(skinById(skinId).bot)} än · visar Termy</span>`
     : d.view && d.view !== "main" ? `<span class="chip">Visar ${esc(d.view_name)} · ${d.view_kind === "regel" ? "regelbot" : "LLM-bot"}</span>` : "";
-  $("chips").innerHTML = who +
+  // en bot som inte finns i datan (t.ex. den med riktigt konto, i den publika panelen) går inte att välja
+  document.querySelectorAll("#pick button").forEach(b => { const id = skinById(b.dataset.pick).botId; b.hidden = !(id === "main" || (d.views && d.views[id])); });
+  $("live-foot").hidden = !(d.bots || []).some(b => b.id === "mon");
+  $("chips").innerHTML = who + (d.live ? `<span class="chip tier">Riktigt konto hos ${esc(d.live)} · varje order godkänns av Erik</span>` : "") +
     Object.entries(d.markets || {}).map(([k, m]) => `<span class="chip"><span class="dot${m.status === "öppen" ? " open" : ""}"></span>${esc(names[k] || k)} · ${m.status === "öppen" ? esc(m.hours) : esc(m.status)}</span>`).join("") +
     (d.fx?.USD ? `<span class="chip">USD/SEK ${num(d.fx.USD, 3)}</span>` : "");
   const openNow = Object.entries(d.markets || {}).filter(([, m]) => m.status === "öppen").map(([k]) => names[k] || k);
@@ -1186,7 +1196,13 @@ const SKINS = [
     <rect x="110" y="154" width="34" height="8" rx="4" fill="${A}" ${S}/>
     <text x="110" y="176" font-family="var(--font-mono)" font-size="7" font-weight="700" letter-spacing="1.5" fill="var(--fg-faint)">INDY</text>`; } },
 ];
-const ORDER = ["terminal", "pixel", "klot", "rose", "valv"];
+{ // Monty är Nettans upplägg mot ett riktigt konto: samma figur i andra färger
+  const px = SKINS.find(s => s.id === "pixel");
+  SKINS.push({ ...px, id: "skarp", bot: "Monty", botId: "mon", name: "Skarp",
+    desc: "Monty, Nettans upplägg mot ett riktigt konto hos Montrose: boten förbereder ordern, Erik godkänner. Samma spelfigur i koppar mot mörk petrol.",
+    back: p => px.back(p).replaceAll("oklch(0.62 0.19 295)", "oklch(0.66 0.14 50)").replaceAll("oklch(0.34 0.12 285)", "oklch(0.38 0.08 45)").replaceAll("#0c0a20", "#081215") });
+}
+const ORDER = ["terminal", "pixel", "skarp", "klot", "rose", "valv"];
 SKINS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 const skinById = id => SKINS.find(s => s.id === id) || SKINS[0];
 const skinOfBot = b => SKINS.find(s => s.botId === b) || SKINS[0];

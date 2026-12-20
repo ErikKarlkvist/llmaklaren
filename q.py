@@ -17,7 +17,7 @@
   python q.py sql "SELECT ..."     egen fråga mot data/yolobot.db (skrivskyddad, max 50 rader)
   python q.py bots                 botligan: alla botar från sin egen start, mot index under samma tid
 
-  --bot ID väljer bot: main (Termy, standard), fri, tes, momentum, index. Samma som STOCKBOT_PORTFOLIO.
+  --bot ID väljer bot: main (Termy, standard), fri, mon, tes, momentum, index. Samma som STOCKBOT_PORTFOLIO.
   Marknadsdatan är gemensam. Portfölj, dagbok, frågor och eval gäller den valda boten.
 
 Tabeller i databasen: signals, events, news, insider, macro. Se bot/store.py.
@@ -212,6 +212,8 @@ def brief():
         if asked:
             out.append('Frågor från Erik (svara med trade.py answer ID "svar"): '
                        + " · ".join(f"[{q['id']}] {cut(q['q'], 200)}" for q in asked))
+    if B.renewal_line():
+        out.append(B.renewal_line())
     out.append("Dagbok (senaste 3):")
     out += [f"  {cut(e, 260)}" for e in journal_entries()[-3:]]
     print("\n".join(out))

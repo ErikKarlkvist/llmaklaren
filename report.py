@@ -9,7 +9,7 @@ from bot import bots as B, cloud, config as C, exits as EX, hours, instruments a
 SCRIPTS = [
     ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
     ("trade.py", "Botarnas order: buy (aktie), cert (Bull/Bear), mini (mini future), option (put/call), sell, cancel och exit (mål, eget stopp, vinstskydd och säljnivå per post). Köp kan villkoras (--vwap, --håller, --efter, --över, --under). Dessutom dagbok, repliker, lästips, tankar och svar på frågor. Stoppar bara det som inte går (kassa, kurs, utfärdade optioner), varnar när ett riktmärke för storlek passeras och visar botens eget facit efter varje order."),
-    ("bot/bots.py", "De fem botarna: Termy, Nettan och Tessa (LLM) samt Momo och Indy (regel), var och en med egen portfölj, dagbok och strategi."),
+    ("bot/bots.py", "De sex botarna: Termy, Nettan, Monty och Tessa (LLM) samt Momo och Indy (regel), var och en med egen portfölj, dagbok och strategi. Monty har ett riktigt konto hos Montrose, där ticken aldrig fyller en order: boten förbereder den och Erik godkänner."),
     ("bot/rulebots.py", "Regelbotarna som ticken kör: Momo (momentum, månadsvis) och Indy (köp och behåll indexfonder)."),
     ("bot/conds.py", "Villkorade köp mellan rundorna: ticken håller ordern tills villkoren på underliggande är uppfyllda, och makulerar den när tiden gått ut."),
     ("bot/exits.py", "Utgångar mellan rundorna: mål, stopp och vinstskydd som boten själv satt på en post, och försäljning när underliggande bryter en nivå."),
@@ -168,6 +168,7 @@ def own(latest):
     return {
         "view": bot, "view_name": B.name(bot), "view_kind": B.BOTS[bot]["kind"] if bot in B.BOTS else "llm",
         "view_strategy": (B.BOTS.get(bot) or {}).get("strategy", ""),
+        "live": B.live(bot),                       # mäklaren om boten har ett riktigt konto, annars None
         "start_cash": C.START_CASH, "goal": C.MONTHLY_GOAL,
         "cash": cash, "equity": equity,
         "total_return": round(equity / C.START_CASH - 1, 4),
@@ -184,7 +185,8 @@ def own(latest):
         "triggers": triggers,
         "rules": {"max_position": None, "max_deriv": C.MAX_DERIV_PCT, "max_deriv_stock": C.MAX_DERIV_PCT_STOCK, "max_deriv_total": C.MAX_DERIV_TOTAL,
                   "stop_deriv": stop_deriv, "max_buys_week": C.MAX_BUYS_PER_WEEK, "stop": stop,
-                  "courtage": "0,25 %, min 1 kr / 1 USD", "fx_fee": C.FX_FEE, "slippage": C.SLIPPAGE},
+                  "courtage": "0,15 %, min 1 kr" if B.fees(bot) else "0,25 %, min 1 kr / 1 USD",
+                  "fx_fee": B.fees(bot)["fx"] if B.fees(bot) else C.FX_FEE, "slippage": 0.0 if B.live(bot) else C.SLIPPAGE},
         "strategy_md": read(C.STRATEGY),
         "features_md": read(C.FEATURES),
         "reflection_md": read(d / "REFLECTION.md"),
@@ -228,6 +230,12 @@ def main():
         "views": views,
     }
     C.DASHBOARD.mkdir(exist_ok=True)
+    # En bot med riktigt konto visas aldrig i den publika panelen. Hela bilden skrivs till data-live.json, som bara
+    # publiceras till den privata panelen. data.json och panel.json innehåller bara papperportföljerna.
+    full = out
+    (C.DASHBOARD / "data-live.json").write_text(json.dumps(full, ensure_ascii=False, indent=1), encoding="utf-8")
+    out = {**full, "bots": [b for b in full["bots"] if not B.live(b["id"])],
+           "views": {b: v for b, v in views.items() if not B.live(b)}}
     (C.DASHBOARD / "data.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     if cloud.enabled():     # i molnläge följer panelens data med till Supabase (docs: panel.json), dit en hostad panel kan nå
         (C.DATA / "panel.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")

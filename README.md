@@ -1,6 +1,6 @@
 # LLMäklaren
 
-Ett experiment där Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. Boten heter Yolobot. Allt är simulerat och bokförs i CSV och SQLite. **Inga riktiga order läggs någonsin, och inget här är investeringsråd.**
+Ett experiment där Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. Boten heter Yolobot. Allt är simulerat (utom boten Monty, som sedan 2026-12-20 förbereder order på ett riktigt konto hos Montrose, där ägaren godkänner varje order själv) och bokförs i CSV och SQLite. **Inga riktiga order läggs någonsin, och inget här är investeringsråd.**
 
 Målet är 1 000 kr vinst på en kalendermånad efter avgifter och, viktigare, att slå OMXS30 och S&P 500. Ingen AI behövs för datan: skripten hämtar gratis kurser, nyheter och insynsaffärer. Claude fattar besluten i schemalagda rundor och visar läget i en panel, en artefakt på claude.ai med fyra botar och teman att välja mellan.
 

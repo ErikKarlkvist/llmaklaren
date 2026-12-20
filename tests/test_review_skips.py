@@ -93,7 +93,13 @@ def test_q_visar_avstadda_beslut_och_niva(latest, capsys):
     import q
     from bot import ledger as L
     latest({"YUBICO.ST": 112.0})
-    day = lambda n: (datetime.now(C.TZ) - timedelta(days=n)).strftime("%Y-%m-%d")
+    from bot import hours
+    back, d = [], datetime.now(C.TZ).date()                # de fyra senaste handelsdagarna: testet ska gå också på en söndag
+    while len(back) < 4:
+        d -= timedelta(days=1)
+        if hours.is_trading_day("SE", d):
+            back.append(d.isoformat())
+    day = lambda n: back[n - 1]
     review.SKIPS.write_text(json.dumps([sk("YUBICO.ST", 1, ts=day(4) + " 10:00")]), encoding="utf-8")
     for n, px in ((4, 100.0), (3, 104.0), (2, 108.0), (1, 112.0)):
         store.put_signals(day(n) + " 17:00", [{"ticker": "YUBICO.ST", "market": "SE", "last": px, "chg": 0, "rel": 0,

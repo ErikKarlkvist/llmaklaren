@@ -1,6 +1,6 @@
 # LLMäklaren (boten heter Yolobot)
 
-Ett experiment mellan Erik och Claude: Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. **Inga riktiga order läggs någonsin.** Allt är simulerat och bokförs i CSV.
+Ett experiment mellan Erik och Claude: Claude förvaltar en **papperportfölj** på 10 000 låtsaskronor på Stockholmsbörsen och de amerikanska börserna. **Claude lägger aldrig en riktig order.** Alla botar utom Monty är simulerade. Monty (sedan 2026-12-20) har ett riktigt konto hos Montrose, där boten bara förbereder ordern och Erik godkänner den själv. Allt är simulerat och bokförs i CSV.
 
 Instrumentpanel (artefakt): https://claude.ai/artifact/2i1goWpqmkhTj1TmJvifd7
 
@@ -15,23 +15,25 @@ Kod: https://github.com/ErikKarlkvist/llmaklaren (publikt repo, mappen är en gi
 - Erik och Claude går igenom `data/FEATURE_REQUESTS.md` med jämna mellanrum. Gratisfunktioner får byggas direkt, och det som kostar pengar när Erik sagt ja.
 
 ## Botarna (sedan 2026-12-11)
-Fem botar tävlar mot varandra, var och en med en papperportfölj på 10 000 kr från sin egen start (`bot/bots.py`). De delar grunddatan (kurser, nyheter, insyn, triggers, makro, kandidater, bevakningslistan) men har egen bokföring, dagbok, strategi, önskelista, repliker, tips och frågor, och vet inte om varandra.
+Sex botar tävlar mot varandra, var och en med en portfölj på 10 000 kr från sin egen start (`bot/bots.py`): fem papperportföljer och Monty med riktigt konto. De delar grunddatan (kurser, nyheter, insyn, triggers, makro, kandidater, bevakningslistan) men har egen bokföring, dagbok, strategi, önskelista, repliker, tips och frågor, och vet inte om varandra.
 
 | Id | Bot | Typ | Strategi | Körs av |
 |---|---|---|---|---|
 | `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång, stopp och vinstskydd bara där han själv sätter dem (sedan 2026-12-21) | Beslutsrundan (som förut) |
 | `fri` | Nettan | LLM | Helt eget omdöme, bara de hårda spärrarna, ingen automatisk stopp, skriver sin egen strategi | Egen molnrunda, `docs/molnrunda-fri.md` |
+| `mon` | Monty | LLM | Nettans upplägg utan hennes historik, mot Eriks riktiga konto hos Montrose. Bara aktier och börshandlade fonder | Egen runda med Montroses koppling, `docs/molnrunda-mon.md` |
 | `tes` | Tessa | LLM | Läser djupt, en tes per innehav, veckor till månader, stopp 10 % | Egen molnrunda en gång om dagen, `docs/molnrunda-tes.md` |
 | `momentum` | Momo | Regel | Topp 5 på 12-1 månader över 200-dagarssnittet, trendfilter per börs, månadsvis, stopp 15 % | Ticken (`bot/rulebots.py`) |
 | `index` | Indy | Regel | Köp och behåll XACT OMXS30 och SPYM 50/50: golvet efter avgifter | Ticken (`bot/rulebots.py`) |
 
 - **Termy är `main` och ligger kvar exakt där han låg**: filerna direkt i `data/`, bokföringen under `portfolio='main'`. De andra har sina filer i `data/bots/<id>/` och sin bokföring under `portfolio='<id>'`. I Supabase ligger alla filer i `docs` under `main`, de andras med sökvägen `bots/<id>/…`. Låset är gemensamt.
-- Vilken bot som gäller väljs med `--bot ID` till `trade.py` och `q.py` (eller `STOCKBOT_PORTFOLIO`). Utan flaggan är det Termy. `report.py` körs alltid som Termy: Termys data ligger överst i data.json, varje annan bots egen del (portfölj, affärer, graf, dagbok, strategi, önskelista, repliker, tips, tankar och triggers utan Termys innehav) under `views.<id>`, och botligan under `bots`. I panelen är bot och tema samma val: Termy Terminal, Nettan Arkad, Tessa Rymd, Momo Rosé och Indy Valv. Botligans kort har också en knapp som byter bot.
+- Vilken bot som gäller väljs med `--bot ID` till `trade.py` och `q.py` (eller `STOCKBOT_PORTFOLIO`). Utan flaggan är det Termy. `report.py` körs alltid som Termy: Termys data ligger överst i data.json, varje annan bots egen del (portfölj, affärer, graf, dagbok, strategi, önskelista, repliker, tips, tankar och triggers utan Termys innehav) under `views.<id>`, och botligan under `bots`. I panelen är bot och tema samma val: Termy Terminal, Nettan Arkad, Monty Skarp, Tessa Rymd, Momo Rosé och Indy Valv. Botligans kort har också en knapp som byter bot.
 - Ticken bokför Termy först, precis som förut, och sedan de andra var för sig med egna kopior av kurserna. Ett fel hos en annan bot loggas och stoppar aldrig Termys tick. `tick.py` och `report.py` körs alltid som Termy, oavsett `STOCKBOT_PORTFOLIO`.
 - Nettans och Tessas rundor börjar med `trade.py --bot <id> round`. Markören (`data/.round`, bara i rundans arbetskopia, gäller i tre timmar) stoppar varje `trade.py` och `q.py` utan rätt `--bot`, så att ett glömt `--bot` aldrig skriver i Termys portfölj.
 - Momo ombalanserar inte på ofullständig historik från Yahoo (ett index saknas, eller mer än 30 % av listan): ticken loggar det och försöker igen.
 - Andra botar ändrar inte bevakningslistan, men de får handla aktier utanför den (`trade.py` hämtar kursen från Yahoo, och ticken hämtar sedan kurser för allt de äger eller väntar på, utan signaler eller triggers). Termy handlar bara det som står på listan. Frågeläget väcker bara Termy. Regelbotarna kan inte handla via `trade.py`. Triggers som bygger på Termys innehav ("och vi har en position") visas neutralt för de andra.
 - Startversionerna av de andras strategi och önskelista ligger i `seed/bots/<id>/`. Riskreglerna per bot står i `BOTS` i `bot/bots.py`. Ändras bara när Erik och Claude är överens, som för `bot/config.py`.
+- **Monty och Montrose (`live` i `bot/bots.py`):** `trade.py --bot mon buy|sell` lägger ett förslag, aldrig en order. Ticken fyller det aldrig: det står som "väntar på godkännande hos Montrose" tills rundan ser affären i Montroses transaktioner och bokför den med `trade.py --bot mon filled ORDER-ID KURS [ANTAL] [--courtage KR]`, till kursen som faktiskt gällde och utan slippage. Inte godkända förslag makuleras av nästa runda. Certifikat, minis, optioner och villkorade köp avvisas. Avgifterna är Montroses (0,15 %, lägst 1 kr, högst 99 kr i Norden, växling 0,12 %, `fees`). En utgång (`exit`) blir ett säljförslag, ingen försäljning. Montroses koppling (`https://mcp.montrose.io/`) kan inte lägga order eller flytta pengar. **Monty får aldrig synas i den publika panelen:** `report.py` skriver `dashboard/data.json` utan henne (det är den filen som publiceras till artefakten ovan) och `dashboard/data-live.json` med allt, som bara får publiceras till en privat artefakt. Kontonummer och Eriks övriga ekonomi skrivs aldrig i botens filer. Rundan skickar en pushnotis när ett förslag väntar, om verktyget finns.
 - Utvärdera inte och ändra inte en bot på några veckors data. Minst tre månader eller 30 affärer, och jämför mot index efter avgifter och största nedgång, inte bara slutvärdet.
 
 ## När Erik skriver "Vad vill du göra nu?"
@@ -75,7 +77,7 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 .venv/bin/python q.py talk                  # rundans tankar och frågorna till boten med svar
 .venv/bin/python q.py sql "SELECT ..."      # egen fråga, skrivskyddad, max 50 rader
 .venv/bin/python q.py bots                  # botligan: alla botar från sin egen start mot index
-.venv/bin/python q.py --bot fri             # samma läge för en annan bot (fri, tes, momentum, index)
+.venv/bin/python q.py --bot fri             # samma läge för en annan bot (fri, mon, tes, momentum, index)
 ```
 Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyheter med brödtext, insyn, makro) ligger i SQLite `data/yolobot.db` med index (se `bot/store.py`). Dagbok och loggar roteras per månad till `data/journal/` och `data/logs/`. Panelens graf glesas ut till en punkt per dag efter 7 dagar.
 
@@ -105,7 +107,7 @@ Lagring: allt som växer (alla aktiers nyckeltal varje tick, alla triggers, nyhe
 Order fylls vid nästa tick när marknaden är öppen. Storlekstaken i `bot/config.py` är sedan 2026-12-19 riktmärken: `trade.py` stoppar bara det som inte går (kassa, kurs), skriver en OBS-rad när ett riktmärke passeras och efter varje order en rad Minne med botens eget facit för verktyget, skälet och aktien. Ett villkorat köp prövas mot riskreglerna när det läggs, ligger kvar tills underliggande uppfyller villkoren (`--håller` är rätt sida om gårdagens stängning) och makuleras av ticken när tiden gått ut (standard idag och nästa handelsdag).
 
 ## Uppdatera panelen
-Skriv botens repliker och lästipsen (se nedan), kör `report.py`, sedan Artifact-verktyget: först `action: "read"` på URL:en ovan, sedan publish med `url` = URL:en ovan, `file_path` = `/Users/erik/Work/stockbot/dashboard/index.html` och `files` = `{"data.json": "dashboard/data.json"}`. Grundtemat är **Ink** från yart (mörkt, raka hörn, limegrön accent, JetBrains Mono). Panelen har fem botar med var sitt tema, och att välja bot byter både data och utseende: Termy (Terminal = Ink, standard), Nettan (Arkad), Tessa (Rymd), Momo (Rosé) och Indy (Valv). Temana är CSS-variabler på `[data-skin=terminal|pixel|klot|rose|valv]` med samma namn som Ink-variablerna. Använd bara variabler, aldrig hårdkodade färger, när panelen ändras, och kontrollera alla fem teman. Panelen är ett rutnät av widgets (`details.fold.w` i `#board`, 12 kolumner). Besökaren flyttar en vy genom att dra i ⠿ (eller i rubriken med mus), ändrar bredd genom att dra i högerkanten (fäster på 1/3, 1/2, 2/3, 1/1) och slår av och på vyer i menyn "Inställningar" i statusraden (där finns också börsstatus, USD/SEK och val av bot). Allt sparas i webbläsaren. En ny del behöver ett id i `W_ORDER` och `W_DEF`. Smala widgets staplar tabeller som kort via container queries, så att ingen data klipps.
+Skriv botens repliker och lästipsen (se nedan), kör `report.py`, sedan Artifact-verktyget: först `action: "read"` på URL:en ovan, sedan publish med `url` = URL:en ovan, `file_path` = `/Users/erik/Work/stockbot/dashboard/index.html` och `files` = `{"data.json": "dashboard/data.json"}`. Grundtemat är **Ink** från yart (mörkt, raka hörn, limegrön accent, JetBrains Mono). Panelen har sex botar med var sitt tema, och att välja bot byter både data och utseende: Termy (Terminal = Ink, standard), Nettan (Arkad), Monty (Skarp), Tessa (Rymd), Momo (Rosé) och Indy (Valv). Temana är CSS-variabler på `[data-skin=terminal|pixel|skarp|klot|rose|valv]` med samma namn som Ink-variablerna. Använd bara variabler, aldrig hårdkodade färger, när panelen ändras, och kontrollera alla sex teman. Panelen är ett rutnät av widgets (`details.fold.w` i `#board`, 12 kolumner). Besökaren flyttar en vy genom att dra i ⠿ (eller i rubriken med mus), ändrar bredd genom att dra i högerkanten (fäster på 1/3, 1/2, 2/3, 1/1) och slår av och på vyer i menyn "Inställningar" i statusraden (där finns också börsstatus, USD/SEK och val av bot). Allt sparas i webbläsaren. En ny del behöver ett id i `W_ORDER` och `W_DEF`. Smala widgets staplar tabeller som kort via container queries, så att ingen data klipps.
 
 ### Botens repliker (varje schemalagd runda)
 Maskoten i panelen räknar själv ut sitt humör ur data.json (månad mot målet, mot index, `day_return`, stopp idag, sover när ingen börs är öppen). Replikerna i pratbubblan skriver du. De ska främst visa läget och strategin, inte memes:
@@ -180,7 +182,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `bot/bots.py` | Botarna: id, namn, strategi och riskregler per bot, `use()` och `--bot` |
 | `bot/rulebots.py` | Regelbotarna Momo och Indy, som ticken kör (tillståndet i `data/bots/<id>/rules.json`) |
 | `bot/league.py` | Botligan till `q.py bots` och panelen |
-| `docs/molnrunda-fri.md`, `docs/molnrunda-tes.md` | Prompterna till Nettans och Tessas schemalagda molnrundor. Veckans sista runda gör en veckoreflektion i `data/bots/<id>/REFLECTION.md`, som panelen visar i botens vy |
+| `docs/molnrunda-fri.md`, `docs/molnrunda-mon.md`, `docs/molnrunda-tes.md` | Prompterna till Nettans, Montys och Tessas schemalagda rundor. Veckans sista runda gör en veckoreflektion i `data/bots/<id>/REFLECTION.md`, som panelen visar i botens vy |
 | `data/` | `yolobot.db`, `trades.csv`, `orders.csv`, `equity.csv`, `journal.md` (innevarande månad), `latest.json`, cachefiler |
 | `data/STRATEGY.md`, `data/FEATURE_REQUESTS.md`, `data/REFLECTION.md` | Gällande strategi, önskelista och veckoreflektioner (nyaste överst, fliken Veckoreflektion i panelen). Botens eget tillstånd: synkas som dagboken (i molnläge i Supabase), inte i git. Kör ett skript (t.ex. `q.py`) före läsning så att kopian är färsk, och ett efter en ändring så att den skickas. Startversionerna ligger i `seed/` |
 
@@ -189,7 +191,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 .venv/bin/python -m pytest          # ca 6 s, utan nätverk, rör aldrig data/ eller dashboard/data.json
 ```
 - `tests/test_cloud.py` kör molnläget mot en riktig Postgres när `STOCKBOT_TEST_DB_URL` är satt (annars hoppas de testerna över, kommandot står överst i filen). GitHub Actions kör dem alltid.
-- `tests/` täcker bokföring, riskregler, bevakningslistan, repliker, öppettider, hela kedjan tick → report med falsk data, och panelen i alla fem teman (Playwright med systemets Chrome, skärmdumpar i `tests/screenshots/`).
+- `tests/` täcker bokföring, riskregler, bevakningslistan, repliker, öppettider, hela kedjan tick → report med falsk data, och panelen i alla sex teman (Playwright med systemets Chrome, skärmdumpar i `tests/screenshots/`).
 - Testerna pekar om `YOLOBOT_DATA` och `YOLOBOT_DASHBOARD` till en tillfällig mapp och stänger av nätverket. Nya datakällor måste mockas i `tests/conftest.py` (fixturen `offline`).
 - Git-hooken `.githooks/pre-commit` kör testerna före varje commit (`git config core.hooksPath .githooks`). GitHub Actions kör dem vid varje push.
 - Ny funktion eller rättad bugg ska ha ett test. Kör testerna innan du säger att något är klart.

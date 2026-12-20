@@ -222,7 +222,7 @@ def test_botligan_i_data_json(offline):
         trade.bot(["Värde 10 000 kr.", "Plan: ingen affär.", "Väntar på läget."])
     report.main()
     d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
-    assert [b["id"] for b in d["bots"]] == B.ORDER
+    assert [b["id"] for b in d["bots"]] == [b for b in B.ORDER if not B.live(b)]     # den publika panelen: utan riktigt konto
     by = {b["id"]: b for b in d["bots"]}
     assert by["main"]["positions"][0]["ticker"] == "BOL.ST" and by["main"]["trades"] == 1
     assert by["fri"]["equity"] == pytest.approx(C.START_CASH) and by["fri"]["lines"][1] == "Plan: ingen affär."
