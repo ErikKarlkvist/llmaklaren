@@ -9,7 +9,7 @@ from bot import bots as B, cloud, config as C, exits as EX, hours, instruments a
 SCRIPTS = [
     ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
     ("trade.py", "Botarnas order: buy (aktie), cert (Bull/Bear), mini (mini future), option (put/call), sell, cancel och exit (mål, eget stopp, vinstskydd och säljnivå per post). Köp kan villkoras (--vwap, --håller, --efter, --över, --under). Dessutom dagbok, repliker, lästips, tankar och svar på frågor. Stoppar bara det som inte går (kassa, kurs, utfärdade optioner), varnar när ett riktmärke för storlek passeras och visar botens eget facit efter varje order."),
-    ("bot/bots.py", "De sex botarna: Termy, Nettan, Monty och Tessa (LLM) samt Momo och Indy (regel), var och en med egen portfölj, dagbok och strategi. Monty har ett riktigt konto hos Montrose, där ticken aldrig fyller en order: boten förbereder den och Erik godkänner."),
+    ("bot/bots.py", "Botarna: LLM-botar med egna rundor och regelbotar som ticken kör, var och en med egen portfölj, dagbok och strategi."),
     ("bot/rulebots.py", "Regelbotarna som ticken kör: Momo (momentum, månadsvis) och Indy (köp och behåll indexfonder)."),
     ("bot/conds.py", "Villkorade köp mellan rundorna: ticken håller ordern tills villkoren på underliggande är uppfyllda, och makulerar den när tiden gått ut."),
     ("bot/exits.py", "Utgångar mellan rundorna: mål, stopp och vinstskydd som boten själv satt på en post, och försäljning när underliggande bryter en nivå."),
