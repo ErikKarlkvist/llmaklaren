@@ -487,6 +487,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
           <section class="msec"><h3>Börser</h3><div class="chips" id="chips"></div></section>
           <section class="msec"><h3>Bot och tema</h3><div class="pick" id="pick" role="group" aria-label="Välj bot och tema"></div></section>
           <section class="msec"><h3>Vyer</h3><div id="views-list"></div></section>
+          <section class="msec" id="app-sec" hidden><h3>App</h3><div class="pick"><button type="button" id="app-btn">Installera som app</button></div></section>
         </div></div>
     <span class="updated" id="updated"><span class="dot"></span>Laddar…</span>
   </header>
@@ -1581,6 +1582,19 @@ SKINS.forEach(sk => {
   b.addEventListener("click", () => choose(sk.id));
   $("pick").appendChild(b);
 });
+
+// Installera panelen som egen app från Claudes skrivbordsapp. Knappen syns bara där det går (artefakten måste ha
+// förmågan desktop), annars händer ingenting.
+(async () => {
+  try {
+    const dk = window.claude && window.claude.use ? await window.claude.use("desktop") : null;
+    const st = dk && dk.install ? await dk.install.state() : null;
+    if (st !== "available" && st !== "installed") return;
+    $("app-sec").hidden = false;
+    $("app-btn").textContent = st === "installed" ? "Öppna appen" : "Installera som app";
+    $("app-btn").addEventListener("click", () => st === "installed" ? dk.install.open && dk.install.open() : dk.install.request());
+  } catch (e) {}
+})();
 
 const hm = t => t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", timeZone: TZS });
 const dayOf = t => t.toLocaleDateString("sv-SE", { timeZone: TZS });
