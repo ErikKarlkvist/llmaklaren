@@ -44,7 +44,7 @@ BOTS = {
     # och börshandlade fonder. Avgifterna är Montroses lägsta nivå (Access) enligt prislistan 2026-12-10.
     "mon": {"name": "Monty", "kind": "llm", "risk": "valfri", "live": "Montrose",
             "strategy": "Nettans upplägg mot ett riktigt konto hos Montrose. Förbereder ordern, Erik godkänner.",
-            "rounds": ["10:15", "15:15", "19:15"],        # den schemalagda uppgiften stockbot-runda-monty på Eriks Mac
+            "rounds": ["10:15", "15:15", "19:15"],        # molnuppgiften "LLMäklaren Montys runda"
             "fees": {"rate": 0.0015, "min_sek": 1.0, "max_sek": {"SE": 99.0}, "fx": 0.0012},
             "rules": {"stop": None, "stop_deriv": None, "trail": False}},
     "tes": {"name": "Tessa", "kind": "llm", "risk": "medel",
