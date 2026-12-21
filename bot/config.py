@@ -147,7 +147,17 @@ OPT_TRIG_PREMIUM = 500_000                            # USD i premie för att bl
 OPT_TRIG_RATIO = 3.0                                  # eller total optionsvolym så många gånger aktiens egen median
 CAL_WARN_HOURS = 24                                   # trade.py varnar för hävstångsorder så här nära ett tungt besked
 
-CLAUDE_BIN = "/opt/homebrew/bin/claude"
+CLAUDE_MAC = "/opt/homebrew/bin/claude"
+
+
+def find_claude() -> str:
+    """Claude för extra rundor och frågeläget (`bot/wake.py`): STOCKBOT_CLAUDE_BIN om den är satt, annars den `claude`
+    som ligger i PATH (t.ex. i Claudes molnmiljö), och sist Eriks Mac, där launchd startar utan Homebrew i PATH."""
+    import shutil
+    return os.environ.get("STOCKBOT_CLAUDE_BIN") or shutil.which("claude") or CLAUDE_MAC
+
+
+CLAUDE_BIN = find_claude()
 
 # Bevakningslistor: Yahoo-ticker -> sökord för nyhetsmatchning (gemener, hela ord).
 # Det här är startlistan. Boten bygger själv vidare med `trade.py watch add|drop` (data/watchlist.json),

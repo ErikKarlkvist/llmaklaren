@@ -4,6 +4,9 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-21
+- **Frågeläget hittar Claude också i molnet** (`bot/config.py`, PR 2). `find_claude()` väljer `STOCKBOT_CLAUDE_BIN`, sedan `claude` i PATH och sist sökvägen på Eriks Mac, så att `trade.py ask` kan väcka boten i en molnsession. Rundornas `tick.py --force` och GitHub Actions (`STOCKBOT_NO_WAKE`) startar fortfarande inga extra rundor.
+
 ## 2026-12-20
 - **Panelen kan installeras som app** (`dashboard/index.html`). Knappen "Installera som app" under Inställningar syns bara i Claudes skrivbordsapp och bara för en artefakt med förmågan desktop (den privata panelen).
 - **Monty börjar med Nettans strategi som startpunkt** (`seed/bots/mon/STRATEGY.md`, bestämt av Erik), anpassad för Montrose: inga villkorade köp, ingen hävstång, utgångar som säljförslag. Märkt som ärvd och oprövad, och Monty ändrar den själv. Varför: annars gör hon om Nettans första vecka med riktiga pengar.
