@@ -15,7 +15,7 @@ Steg:
    - `öppen`: vanlig runda, följ stegen som de står.
    - `morgon`: **morgonrundan före öppning (08:50).** Stockholm öppnar 09:00 och det finns inga kurser för idag: kurser, volym och rörelse mot index i q.py är gårdagens. Uppgiften är snävare än annars: läs vad som kommit sedan gårdagens sista runda (rapporter och pressmeddelanden från morgonen, insyn, USA:s stängning, makro, dagens kalender) och avgör om något kräver handling idag. Följ stegen som vanligt, med de här skillnaderna:
      - Ett förslag lägger du bara när skälet är nytt sedan igår och håller utan att du sett dagens kurs. Sätt kursgränsen från gårdagens stängning och skriv den i förslaget, så att Erik inte köper ett gap: öppnar aktien över gränsen blir det ingen affär, och det är meningen. Jaga aldrig öppningen.
-     - Är du osäker på hur kursen reagerar: lägg inget förslag. Skriv i dagboken exakt vad 10:15-rundan ska titta på (aktie, nivå, vad som avgör).
+     - Är du osäker på hur kursen reagerar: lägg inget förslag. Skriv i dagboken exakt vad 09:45-rundan ska titta på (aktie, nivå, vad som avgör).
      - Ligger ett förslag kvar från igår som nattens nyheter gjort fel: makulera det (`trade.py --bot mon cancel ORDER-ID`) och säg det i avslutningen.
      - Inget nytt att göra är det vanliga utfallet. Skriv då en kort dagboksrad och repliker, och hoppa över steg 4 och 9.
 2. Kör `python trade.py --bot mon round`, som markerar att det här är din runda: härifrån stoppas varje trade.py och q.py som saknar `--bot mon`, i stället för att skriva i en annan bots portfölj. Kör sedan `python tick.py --force` för färsk data.
