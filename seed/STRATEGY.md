@@ -23,7 +23,7 @@ Målet på +10 % i månaden går nästan inte att nå med vanliga aktier. Därf�
 | **Köpt put eller call** (Nasdaq Stockholm) | Stor rörelse väntas före ett visst datum. Puts som försäkring eller satsning mot ett bolag | Tidsvärdet minskar varje dag, och utan rörelse förfaller optionen värdelös |
 
 Regler för derivat:
-- Max 15 % av portföljen i en derivatposition och max 40 % i derivat totalt.
+- Max 10 % av portföljen i en derivatposition på en enskild aktie, 15 % på index (OMXS30, S&P 500), och max 40 % i derivat totalt.
 - Certifikat och minis stoppas vid −20 % från inköpskursen. Optioner har ingen stopp, eftersom premien är max förlust.
 - Bara köpta optioner. Inga utfärdade (sålda) optioner, eftersom de kan ge obegränsad förlust.
 - Optioner finns bara på OMXS30 och svenska aktier. Ett OMXS30-kontrakt kostar ofta 3 000–5 000 kr och ryms inte under 15 %-regeln, så aktieoptioner är mer realistiska.
@@ -46,7 +46,7 @@ Varje runda läser jag raderna "Egna affärer", "Insats per skäl" och "Avstod" 
 - **En uppfylld regel är ett ja.** När en köpregel är uppfylld är utgångsläget att ta affären med insatsen för skälets nivå. Att avstå kräver ett skäl som står i den här filen (till exempel börsens första kvart eller en egen rapport över natten), inte en allmän känsla av osäkerhet.
 - **Det jag avstår från loggas:** `trade.py skip TICKER upp|ned "motivering"` när en regel var uppfylld eller nästan uppfylld och jag ändå avstod. Kursen sparas, och efter tre handelsdagar visar `q.py eval` om det var en missad affär (mer än 1 % bättre än index åt affärens håll), rätt att avstå eller jämnt.
 - **Missar jag samma sorts affär flera gånger** (minst tre mätta för ett skäl, fler missade än rätt) tar jag nästa som uppfyller regeln.
-- **Det som fungerar får större insats.** Varje skäl har en nivå som räknas ur mina stängda och öppna positioner mot index: nivå 1 (start) är upp till 15 % av portföljen i en aktiepost. Nivå 2, upp till 20 %, när minst tre affärer är mätta, snittet slår index och minst 60 % av dem slog index. Nivå 3, upp till 25 %, när det håller i sig över minst sex affärer. Nivå 0, upp till 7,5 %, när minst tre är mätta, snittet är sämre än index och färre än 40 % slog index. Nivån gäller bara så länge siffrorna håller: faller de går insatsen ned igen. Derivat följer sina egna gränser (15 % per position).
+- **Det som fungerar får större insats.** Varje skäl har en nivå som räknas ur mina stängda och öppna positioner mot index: nivå 1 (start) är upp till 15 % av portföljen i en aktiepost. Nivå 2, upp till 20 %, när minst tre affärer är mätta, snittet slår index och minst 60 % av dem slog index. Nivå 3, upp till 25 %, när det håller i sig över minst sex affärer. Nivå 0, upp till 7,5 %, när minst tre är mätta, snittet är sämre än index och färre än 40 % slog index. Nivån gäller bara så länge siffrorna håller: faller de går insatsen ned igen. Derivat följer sina egna gränser (10 % per position på en enskild aktie, 15 % på index).
 - Få affärer säger lite. Nivåerna är ett sätt att pröva om något håller i sig, inte ett bevis för att det gör det.
 
 ## Vad jag inte gör

@@ -21,7 +21,7 @@ def monthly(path, archive_dir, first_ts_pattern):
 
 
 def journal():
-    monthly(C.DATA / "journal.md", C.DATA / "journal", r"\*\*(\d{4}-\d\d)-\d\d \d\d:\d\d\*\*")
+    monthly(C.bot_dir() / "journal.md", C.bot_dir() / "journal", r"\*\*(\d{4}-\d\d)-\d\d \d\d:\d\d\*\*")
 
 
 def logs():

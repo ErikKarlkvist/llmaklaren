@@ -6,9 +6,9 @@ Kör i Claude-appen på en Mac (fliken Code). Det behövs för panelen (Artifact
 
 ## 1. Hämta koden och installera
 
-1. Välj mapp: användarens nuvarande arbetsmapp om den är tom, annars `~/yolobot`. Om mappen redan är en klon av `ErikKarlkvist/montyolose`, hoppa över kloningen.
+1. Välj mapp: användarens nuvarande arbetsmapp om den är tom, annars `~/yolobot`. Om mappen redan är en klon av `ErikKarlkvist/llmaklaren`, hoppa över kloningen.
    ```bash
-   git clone https://github.com/ErikKarlkvist/montyolose.git <MAPP>
+   git clone https://github.com/ErikKarlkvist/llmaklaren.git <MAPP>
    ```
    Flytta sessionen till mappen och läs `CLAUDE.md`.
 2. Kontrollera att Python 3.12 eller senare finns (`python3 --version`). Saknas den på en Mac med Homebrew: `brew install python@3.12`. Saknas Homebrew: **Fråga** användaren om hen vill installera det, eller be hen installera Python från python.org.

@@ -13,19 +13,77 @@ DASHBOARD = Path(os.environ.get("YOLOBOT_DASHBOARD") or ROOT / "dashboard")
 from . import cloud  # noqa: E402
 cloud.attach(DATA)
 
+
+
+# --- flera botar (bot/bots.py) -------------------------------------------------------------------------------
+# Marknadsdatan (kurser, nyheter, insyn, triggers, latest.json, databasen) är gemensam och ligger i data/.
+# Varje bot har sin egen bokföring och sina egna filer (dagbok, strategi, önskelista, repliker, utgångar …).
+# Termy är boten "main" och har sina filer kvar direkt i data/, precis som före de andra botarna.
+# Övriga botar har sina i data/bots/<id>/ och sin bokföring under portfolio=<id> i Supabase.
+# Vilken bot som gäller avgörs av STOCKBOT_PORTFOLIO (sätts av --bot i trade.py och q.py, eller av bots.use).
+
+def bot_id() -> str:
+    return cloud.portfolio()
+
+
+def bot_dir() -> Path:
+    b = bot_id()
+    if b == "main":
+        return DATA
+    d = DATA / "bots" / b
+    if not d.exists():
+        d.mkdir(parents=True, exist_ok=True)
+        for name in ("STRATEGY.md", "FEATURE_REQUESTS.md"):     # botens startversioner, om de finns
+            src = ROOT / "seed" / "bots" / b / name
+            if src.exists():
+                (d / name).write_bytes(src.read_bytes())
+    return d
+
+
+class BotPath(os.PathLike):
+    """En fil som hör till den bot som gäller när filen används, inte när modulen importerades.
+    Beter sig som en Path (exists, open, read_text, stem, parent …), så att koden som läser och skriver den är oförändrad."""
+    def __init__(self, name: str):
+        self.name = name
+
+    def now(self) -> Path:
+        return bot_dir() / self.name
+
+    def __fspath__(self):
+        return str(self.now())
+
+    def __getattr__(self, attr):
+        return getattr(self.now(), attr)
+
+    def __truediv__(self, other):
+        return self.now() / other
+
+    def __eq__(self, other):
+        return self.now() == (other.now() if isinstance(other, BotPath) else other)
+
+    def __hash__(self):
+        return hash(self.name)
+
+    def __str__(self):
+        return str(self.now())
+
+    def __repr__(self):
+        return f"BotPath({self.now()})"
+
+
 # Strategin och önskelistan är botens egna och ligger med övrigt tillstånd i data/ (i molnläge i Supabase).
-# Finns de inte än kopieras startversionerna från seed/.
-STRATEGY = DATA / "STRATEGY.md"
-FEATURES = DATA / "FEATURE_REQUESTS.md"
-REFLECTION = DATA / "REFLECTION.md"      # veckoreflektionerna, nyaste överst (sista rundan i veckan)
-for _f in (STRATEGY, FEATURES, REFLECTION):
-    if not _f.exists() and (ROOT / "seed" / _f.name).exists():
+# Finns de inte än kopieras startversionerna från seed/ (för andra botar än Termy: seed/bots/<id>/).
+STRATEGY = BotPath("STRATEGY.md")
+FEATURES = BotPath("FEATURE_REQUESTS.md")
+REFLECTION = DATA / "REFLECTION.md"      # Termys veckoreflektioner, nyaste överst (sista rundan i veckan)
+for _name in ("STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md"):
+    if not (DATA / _name).exists() and (ROOT / "seed" / _name).exists():
         DATA.mkdir(parents=True, exist_ok=True)
-        _f.write_bytes((ROOT / "seed" / _f.name).read_bytes())
+        (DATA / _name).write_bytes((ROOT / "seed" / _name).read_bytes())
 TZ = ZoneInfo("Europe/Stockholm")       # bokföringens klocka
 
 START_CASH = 10_000.0                   # SEK
-MONTHLY_GOAL = 1_000.0                  # kr vinst per månad låser upp 100 kr/mån-nivån
+MONTHLY_GOAL = 1_000.0                  # målet: kr vinst på en kalendermånad. Låser inte upp något (2026-12-19)
 
 # Marknader. Tiderna är lokal tid på respektive börs (kontinuerlig handel).
 MARKETS = {
@@ -41,11 +99,13 @@ COURTAGE = {"SE": (0.0025, 1.0), "US": (0.0025, 1.0)}   # (andel, minimum i loka
 FX_FEE = 0.0025
 SLIPPAGE = 0.0005                       # 0,05 % mot oss på varje fyllning
 
-# Riskregler
-MAX_POSITION_PCT = 0.25                 # aktier
-MAX_DERIV_PCT = 0.15                    # per certifikat, mini future eller optionsposition (insatt belopp)
+# Riktmärken för storlek. Sedan 2026-12-19 (med Erik) är de inga spärrar: boten väljer själv, och trade.py varnar
+# bara när ett riktmärke passeras och visar botens eget facit för verktyget, skälet och aktien. Kassan är gränsen.
+BIG_POSITION_PCT = 0.25                 # en aktiepost över så stor andel av portföljen ger en varning
+MAX_DERIV_PCT = 0.15                    # per certifikat, mini future eller optionsposition på index (insatt belopp)
+MAX_DERIV_PCT_STOCK = 0.10              # samma på en enskild aktie, som kan gapa förbi stoppen (TSLA-minin 7/12, med Erik 11/12)
 MAX_DERIV_TOTAL = 0.40                  # alla derivat tillsammans
-MAX_BUYS_PER_WEEK = 20                  # inget tak på antal innehav (borttaget 2026-12-10): storlek per post och kassan räcker
+MAX_BUYS_PER_WEEK = 20                  # fler köp än så på en vecka ger en varning om avgifterna
 STOP_LOSS_PCT = 0.04                    # aktier, från inköpspris
 STOP_LOSS_DERIV = 0.20                  # certifikat och minis, från inköpskurs. Optioner har ingen stopp (max förlust = premien)
 # Vinstskydd (bot/exits.py, överenskommet med Erik 2026-12-09): när en post som mest varit uppe så här mycket från
@@ -55,7 +115,7 @@ TRAIL_START_DERIV = 0.10                # certifikat och minis
 TRAIL_KEEP = 0.5
 
 # Insats per skäl efter hur skälet har gått hittills (bot/review.py, `q.py eval`). Andel av portföljen för en ny
-# aktiepost, alltid inom riskreglerna ovan. Nivå 1 är start. Upp när skälet slår index, ned när det inte gör det.
+# aktiepost: en riktlinje i strategin, ingen spärr i trade.py. Nivå 1 är start. Upp när skälet slår index, ned när det inte gör det.
 SIZE_LEVELS = {0: 0.075, 1: 0.15, 2: 0.20, 3: 0.25}
 SIZE_MIN_N = {2: 3, 3: 6}               # mätta positioner som krävs för nivå 2 och 3 (och 3 för att sänkas till 0)
 SIZE_BEAT_UP, SIZE_BEAT_DOWN = 0.6, 0.4 # andel som slog index: minst så för att gå upp, under så för att gå ned
@@ -70,6 +130,8 @@ TRIG_INSIDER_KR = 500_000               # insynsköp (FI) större än så, omrä
 INSIDER_FX = {"EUR": "EURSEK=X", "GBP": "GBPSEK=X", "NOK": "NOKSEK=X", "DKK": "DKKSEK=X", "CHF": "CHFSEK=X"}  # insynsposter i andra valutor
 INSIDER_PRICE_BAND = 0.15               # insynspriset i SEK måste ligga så nära aktiens kurs, annars "osäker" (fel bolag, räntepapper, skräp)
 INSIDER_PROGRAM_MIN = 3                 # så många personer som köper samma dag till exakt samma pris: trolig programtilldelning
+SEC_BUY_MIN_USD = 100_000                           # insynsköp i USA (Form 4, kod P) över så mycket: trigger (bot/sec.py)
+REDDIT_MIN, REDDIT_RATIO = 20, 3.0                  # så många omnämnanden på ett dygn, och så många gånger dygnet innan: trigger (bot/reddit.py)
 INSIDER_CLUSTER_MIN, INSIDER_CLUSTER_DAYS = 3, 7   # så många personer med nettoköp i samma bolag inom så många dagar: kluster
 
 # Starka triggers väcker en extra beslutsrunda mellan de schemalagda
@@ -131,6 +193,7 @@ WATCH_STALE_DAYS = 14                   # tillagd aktie utan händelser så län
 CAND_SLOTS = 10                         # platser per börs, så att den ena börsen inte tränger ut den andra
 CAND_REL_MOVE = 0.08                    # rörelse mot index som gör en obevakad aktie till en trigger
 CAND_VOLUME_RATIO = 2.0                 # och volym mot normalt så här långt in på dagen
+CAND_PRICE_BAND = 0.10                  # screenerns kurs får skilja så mycket från aktiens egna staplar, annars är den gammal eller fel
 CAND_AUTO_PER_DAY = 2                   # högst så många läggs på prov per dag (räknas av WATCH_MAX_CHANGES_PER_DAY)
 CAND_PROBATION_DAYS = 5                 # på prov utan händelser så länge föreslås för borttag
 
@@ -163,6 +226,7 @@ NEWS_FEEDS = {
     "Di": "https://www.di.se/rss",
     "Yahoo": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=" + ",".join(WATCHLIST_US) + "&region=US&lang=en-US",
 }
+FI_INSIDER_SEARCH = "https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/Search"
 FI_INSIDER_URL = ("https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/Search"
                   "?SearchFunctionType=Insyn&Publiceringsdatum.From={date}&button=export")
 CAND_NEWS_TOP, CAND_NEWS_PER, CAND_NEWS_DAYS = 3, 3, 2   # rubriker för de främsta kandidaterna per börs, antal och ålder

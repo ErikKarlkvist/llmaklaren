@@ -28,7 +28,8 @@ from pathlib import Path
 from urllib.parse import quote, unquote
 
 ROOT = Path(__file__).resolve().parent.parent
-PATTERNS = ("*.json", "journal.md", "journal/*.md", "STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md")   # filer i data/ som följer med till `docs`
+PATTERNS = ("*.json", "journal.md", "journal/*.md", "STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md",   # filer i data/ som följer med till `docs`
+            "bots/*/*.json", "bots/*/*.md", "bots/*/journal/*.md")                          # och de andra botarnas egna filer
 HAND = ("STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md")   # redigeras för hand mellan körningar: en nyare lokal version gäller
 TABLES = ("signals", "events", "news", "insider", "macro", "optflow")
 # INSERT OR REPLACE behöver veta nyckeln och kolumnerna i Postgres
@@ -72,7 +73,13 @@ def enabled():
 
 
 def portfolio():
+    """Den bot vars bokföring (orders, trades, equity) läses och skrivs. "main" är Termy."""
     return os.environ.get("STOCKBOT_PORTFOLIO") or "main"
+
+
+# Filerna i `docs` och låset är gemensamma för alla botar och ligger alltid under "main". De andra botarnas filer
+# har sökvägen bots/<id>/… i namnet, så att en bots körning aldrig kan skriva över Termys filer med sina egna.
+DOCS = "main"
 
 
 # --- anslutning som beter sig som sqlite3 -----------------------------------------------------------------
@@ -314,13 +321,13 @@ def _sha(p: Path) -> str:
 def pull():
     """Hämtar filerna från `docs` till data/. En fil som ändrats lokalt sedan förra hämtningen lämnas i fred."""
     with connect() as con:
-        head = con.execute("SELECT name, extract(epoch FROM updated_at) FROM docs WHERE portfolio=?", (portfolio(),)).fetchall()
+        head = con.execute("SELECT name, extract(epoch FROM updated_at) FROM docs WHERE portfolio=?", (DOCS,)).fetchall()
         want = []
         for name, epoch in head:
             p = _data / name
             if p.exists() and name in _synced and _sha(p) != _synced[name]:
                 continue                                    # ändrad här under körningen: vår version gäller
-            if name in HAND and p.exists() and p.stat().st_mtime > float(epoch) + 0.01:
+            if Path(name).name in HAND and p.exists() and p.stat().st_mtime > float(epoch) + 0.01:
                 continue                                    # ändrad för hand efter senaste sändningen: skickas vid avslut
             if p.exists() and abs(p.stat().st_mtime - float(epoch)) < 0.01:
                 _synced[name] = _sha(p)
@@ -328,7 +335,7 @@ def pull():
             want.append(name)
         for name in want:
             body, epoch = con.execute("SELECT body, extract(epoch FROM updated_at) FROM docs WHERE portfolio=? AND name=?",
-                                      (portfolio(), name)).fetchone()
+                                      (DOCS, name)).fetchone()
             p = _data / name
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
@@ -348,10 +355,10 @@ def push():
         for name, p in changed:
             con.execute("INSERT INTO docs (portfolio, name, body, updated_at) VALUES (?, ?, ?, to_timestamp(?)) "
                         "ON CONFLICT (portfolio, name) DO UPDATE SET body=EXCLUDED.body, updated_at=EXCLUDED.updated_at",
-                        (portfolio(), name, p.read_text(encoding="utf-8"), p.stat().st_mtime))
+                        (DOCS, name, p.read_text(encoding="utf-8"), p.stat().st_mtime))
             _synced[name] = _sha(p)
         for name in gone:
-            con.execute("DELETE FROM docs WHERE portfolio=? AND name=?", (portfolio(), name))
+            con.execute("DELETE FROM docs WHERE portfolio=? AND name=?", (DOCS, name))
             _synced.pop(name)
     return len(changed) + len(gone)
 
@@ -376,7 +383,7 @@ def _push_at_exit():
 
 @contextmanager
 def lock():
-    """Ett lås per portfölj i databasen. Filerna hämtas om innanför låset och skickas innan det släpps."""
+    """Ett lås för alla botar i databasen (en tick fyller allas order). Filerna hämtas om innanför låset och skickas innan det släpps."""
     if api():
         with _row_lock():
             pull()
@@ -385,13 +392,13 @@ def lock():
         return
     import psycopg
     with psycopg.connect(url(), autocommit=True) as pg:
-        pg.execute("SELECT pg_advisory_lock(hashtext(%s))", (f"stockbot:{portfolio()}",))
+        pg.execute("SELECT pg_advisory_lock(hashtext(%s))", (f"stockbot:{DOCS}",))
         try:
             pull()
             yield
             push()
         finally:
-            pg.execute("SELECT pg_advisory_unlock(hashtext(%s))", (f"stockbot:{portfolio()}",))
+            pg.execute("SELECT pg_advisory_unlock(hashtext(%s))", (f"stockbot:{DOCS}",))
 
 
 LOCK_MINUTES, LOCK_WAIT_SEC = 10, 300
@@ -402,7 +409,7 @@ def _row_lock():
     """Lås över HTTPS: en rad i tabellen locks som går ut efter LOCK_MINUTES om körningen dör."""
     import time
     import uuid
-    name, me = f"stockbot:{portfolio()}", uuid.uuid4().hex
+    name, me = f"stockbot:{DOCS}", uuid.uuid4().hex
     con, waited = connect(), 0
     while con.execute(f"INSERT INTO locks (name, holder, expires) VALUES (?, ?, now() + interval '{LOCK_MINUTES} minutes') "
                       "ON CONFLICT (name) DO UPDATE SET holder=EXCLUDED.holder, expires=EXCLUDED.expires "
@@ -465,7 +472,7 @@ def status():
         for t in (*TABLES, "orders", "trades", "equity", "docs"):
             print(f"{t:8} {con.execute(f'SELECT count(*) FROM {t}').fetchone()[0]}")
         for r in con.execute("SELECT name, to_char(updated_at AT TIME ZONE 'Europe/Stockholm', 'YYYY-MM-DD HH24:MI') FROM docs "
-                             "WHERE portfolio=? ORDER BY updated_at DESC LIMIT 5", (portfolio(),)):
+                             "WHERE portfolio=? ORDER BY updated_at DESC LIMIT 5", (DOCS,)):
             print(f"  {r[1]} {r[0]}")
 
 

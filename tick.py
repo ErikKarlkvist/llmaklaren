@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 
 from bot import config as C, data as D, edge as E, rotate, store, extras as X, hours, instruments as I, ledger as L, wake
-from bot import cloud, discover, exits as EX, lock, macrocal as MC, optflow as OF
+from bot import bots as B, cloud, conds as CO, discover, exits as EX, lock, macrocal as MC, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
 
 
 
@@ -36,47 +36,21 @@ def load_insider():
 
 def main(force=False):
     """En tick i taget: den schemalagda ticken och en beslutsrundas `--force` får aldrig fylla samma order samtidigt."""
-    with lock.held():
+    with B.use("main"), lock.held():   # Termy först och som main, oavsett STOCKBOT_PORTFOLIO i miljön
         _run(force)
 
 
-def _run(force=False):
-    open_mkts = [m for m in C.MARKETS if hours.is_open(m)]
-    if not force and not open_mkts:
-        log("hoppar över, båda börserna stängda")
-        return
-    L.migrate_equity()
-    benches = {m: C.MARKETS[m]["benchmark"] for m in C.MARKETS}
-    bars = D.fetch_bars(list(C.WATCHLIST) + list(benches.values()) + list(C.FX_TICKERS.values())
-                         + list(C.INSIDER_FX.values()))
-    fx = {cur: float(bars.pop(tk)["Close"].iloc[-1]) for cur, tk in C.FX_TICKERS.items() if tk in bars}
-    missing_fx = sorted(set(C.FX_TICKERS) - set(fx))
-    if missing_fx:                                 # Yahoo gav ingen växelkurs: förra tickens, annars kraschar värderingen
-        old = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8")).get("fx", {}) if (C.DATA / "latest.json").exists() else {}
-        fx = {**{k: v for k, v in old.items() if k in missing_fx}, **fx}
-        log(f"växelkurs saknas för {', '.join(missing_fx)}, använder förra tickens")
-    ins_fx = {**fx, **{cur: float(bars.pop(tk)["Close"].iloc[-1]) for cur, tk in C.INSIDER_FX.items() if tk in bars}}
-    bench_bars = {m: bars.pop(tk, None) for m, tk in benches.items()}
-    bench_px = {m: float(b["Close"].iloc[-1]) if b is not None else None for m, b in bench_bars.items()}
-    prices = {k: float(v["Close"].iloc[-1]) for k, v in bars.items()}
-    for m, tk in benches.items():                 # index kan vara underliggande för optioner/certifikat
-        if bench_px.get(m):
-            prices[tk] = bench_px[m]
-    # Yahoo ligger efter (15 min i Stockholm). Vid dagens första tick är senaste stapeln gårdagens stängning.
-    # Sådana kurser duger till värdering men aldrig till fyllning, stopp eller triggers.
-    live = D.live_tickers({**bars, **{benches[m]: b for m, b in bench_bars.items() if b is not None}})
-    waiting = [t for t in C.WATCHLIST if C.market_of(t) in open_mkts and t not in live]
-    if waiting:
-        log(f"{len(waiting)} aktier saknar dagens kurs än: ingen fyllning, stopp eller trigger på dem")
-
-    # derivat: prissätt allt som ägs eller väntar
+def book(prices, live, fx, open_mkts, tag="", stats=None):
+    """Bokföringen för den bot som gäller (bot/bots.py): prissätt derivat som ägs eller väntar, fyll väntande order,
+    stopp och utgångar. Arbetar på kopior av prices och live, så att en bots derivat aldrig syns i en annans kurser."""
+    prices, live = dict(prices), set(live)
     _, pos = L.state()
     reg = I.load()
     active = set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}
     for iid in active & set(reg):
         if reg[iid]["underlying"] in live and I.knockout_check(iid, reg[iid], prices, fx) is not None:
             reg = I.load()
-            log(f"KNOCK-OUT {iid}, restvärde {reg[iid]['knocked']} kr per enhet")
+            log(f"{tag}KNOCK-OUT {iid}, restvärde {reg[iid]['knocked']} kr per enhet")
         q = I.quote(iid, reg[iid], prices, fx)
         if q is not None:
             prices[iid] = q
@@ -84,9 +58,13 @@ def _run(force=False):
                 live.add(iid)
     quotes = {iid: prices[iid] for iid in active & set(reg) if iid in prices}
 
-    filled = L.fill_pending({k: v for k, v in prices.items() if k in live}, fx)
+    # villkorade köp: de som inte uppfyller sina villkor väntar kvar, och de som gått ut makuleras (bot/conds.py)
+    hold, lines = CO.sweep(stats or {}, live)
+    for line in lines:
+        log(tag + line)
+    filled = L.fill_pending({k: v for k, v in prices.items() if k in live}, fx, hold)
     for f in filled:
-        log(f"FYLLD {f['side']} {f['qty']} {f['ticker']} @ {f['price']} {f['currency']} "
+        log(f"{tag}FYLLD {f['side']} {f['qty']} {f['ticker']} @ {f['price']} {f['currency']} "
             f"(courtage {f['courtage_sek']} kr, växling {f['fx_fee_sek']} kr)")
 
     # stopp, bara i öppna marknader
@@ -106,24 +84,98 @@ def _run(force=False):
         plan = EX.touch(plans, tk, p, px if tk in live else None)
         if spec and spec["kind"] == "option" and I.years_to_expiry(spec) == 0:
             L.add_order(tk, "SÄLJ", p["qty"], f"Förfall: avräknas till inneboende värde {px:.2f} kr/kontrakt")
-            log(f"FÖRFALL {tk}")
+            log(f"{tag}FÖRFALL {tk}")
             continue
         if spec and spec.get("knocked") is not None:
             L.add_order(tk, "SÄLJ", p["qty"], "Knock-out: mini future stoppad, restvärde löses in")
             continue
-        stop = C.STOP_LOSS_DERIV if spec else C.STOP_LOSS_PCT
-        if p["kind"] != "option" and can_sell and px <= p["avg_local"] * (1 - stop):
+        stop = EX.fixed_stop(p, plan)            # botens eget val på posten, annars grundregeln. None: inget stopp
+        if stop is not None and can_sell and px <= p["avg_local"] * (1 - stop):
             L.add_order(tk, "SÄLJ", p["qty"], f"Stopp: {px:.2f} under -{stop:.0%} från inköpspris")
-            log(f"STOPP utlöst {tk} @ {px:.2f}")
+            log(f"{tag}STOPP utlöst {tk} @ {px:.2f}")
             continue
         und = EX.underlying(tk, spec)
         why = EX.check(plan, p, px, can_sell, und, prices.get(und),
                        und in live and C.market_of(und) in open_mkts)
         if why:
             L.add_order(tk, "SÄLJ", p["qty"], why)
-            log(f"UTGÅNG {tk}: {why}")
+            log(f"{tag}UTGÅNG {tk}: {why}")
     if json.dumps(plans, sort_keys=True) != before:
         EX.save(plans)
+    return prices, live, quotes, pos, reg, filled
+
+
+def other_tickers() -> set:
+    """Det som de andra botarna äger eller väntar på (för derivat: underliggande), och regelbotarnas fonder."""
+    out = set(RB.EXTRA)
+    for b in B.ORDER[1:]:
+        try:
+            with B.use(b):
+                _, pos = L.state()
+                reg = I.load()
+                for t in set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}:
+                    out.add(reg[t]["underlying"] if t in reg else t)
+        except Exception as ex:
+            log(f"[{B.name(b)}] kunde inte läsa innehaven: {ex!r}")
+    return out
+
+
+def _run(force=False):
+    open_mkts = [m for m in C.MARKETS if hours.is_open(m)]
+    if not force and not open_mkts:
+        log("hoppar över, båda börserna stängda")
+        return
+    L.migrate_equity()
+    benches = {m: C.MARKETS[m]["benchmark"] for m in C.MARKETS}
+    # de andra botarnas innehav utanför bevakningslistan (och indexbotens fonder) behöver kurser men inga signaler
+    extra = sorted(other_tickers() - set(C.WATCHLIST) - set(benches.values()))
+    bars = D.fetch_bars(list(C.WATCHLIST) + list(benches.values()) + list(C.FX_TICKERS.values())
+                         + list(C.INSIDER_FX.values()) + extra)
+    fx = {cur: float(bars.pop(tk)["Close"].iloc[-1]) for cur, tk in C.FX_TICKERS.items() if tk in bars}
+    missing_fx = sorted(set(C.FX_TICKERS) - set(fx))
+    if missing_fx:                                 # Yahoo gav ingen växelkurs: förra tickens, annars kraschar värderingen
+        old = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8")).get("fx", {}) if (C.DATA / "latest.json").exists() else {}
+        fx = {**{k: v for k, v in old.items() if k in missing_fx}, **fx}
+        log(f"växelkurs saknas för {', '.join(missing_fx)}, använder förra tickens")
+    ins_fx = {**fx, **{cur: float(bars.pop(tk)["Close"].iloc[-1]) for cur, tk in C.INSIDER_FX.items() if tk in bars}}
+    bench_bars = {m: bars.pop(tk, None) for m, tk in benches.items()}
+    bench_px = {m: float(b["Close"].iloc[-1]) if b is not None else None for m, b in bench_bars.items()}
+    prices = {k: float(v["Close"].iloc[-1]) for k, v in bars.items()}
+    for m, tk in benches.items():                 # index kan vara underliggande för optioner/certifikat
+        if bench_px.get(m):
+            prices[tk] = bench_px[m]
+    # Yahoo ligger efter (15 min i Stockholm). Vid dagens första tick är senaste stapeln gårdagens stängning.
+    # Sådana kurser duger till värdering men aldrig till fyllning, stopp eller triggers.
+    live = D.live_tickers({**bars, **{benches[m]: b for m, b in bench_bars.items() if b is not None}})
+    waiting = [t for t in C.WATCHLIST if C.market_of(t) in open_mkts and t not in live]
+    if waiting:
+        log(f"{len(waiting)} aktier saknar dagens kurs än: ingen fyllning, stopp eller trigger på dem")
+    stats = {}                                    # dagens läge per underliggande, till villkorade köp
+    for t, df in list(bars.items()) + [(benches[m], b) for m, b in bench_bars.items() if b is not None]:
+        st = D.day_stats(df) if t in live else None
+        if st:
+            stats[t] = st
+    extra_px = {t: prices[t] for t in extra if t in prices}
+    for t in extra:                               # kurs till bokföringen, men inga signaler eller triggers
+        bars.pop(t, None)
+    base_prices, base_live = dict(prices), set(live)
+
+    # Termy först, precis som före de andra botarna
+    prices, live, quotes, pos, reg, filled = book(prices, live, fx, open_mkts, stats=stats)
+
+    # sedan de andra botarna, var och en i sin egen portfölj och med sin egen kopia av kurserna
+    books = {}
+    for b in B.ORDER[1:]:
+        try:
+            with B.use(b):
+                bp, blive, *_ = book(base_prices, base_live, fx, open_mkts, tag=f"[{B.name(b)}] ", stats=stats)
+                books[b] = bp
+                if b in B.RULE_BOTS:
+                    for line in RB.run(b, {k: v for k, v in bp.items() if k in blive}, fx, open_mkts):
+                        log(f"[{B.name(b)}] {line}")
+        except Exception as ex:                   # en ny bot får aldrig stoppa Termys tick
+            log(f"[{B.name(b)}] bokföringen misslyckades: {ex!r}")
+
 
     sig = D.signals(bars, bench_bars)
     raw_news = D.fetch_news()
@@ -170,17 +222,28 @@ def _run(force=False):
         side = "" if n.get("subject", True) else ", nämns bara"     # ett annat bolag är huvudperson
         triggers.append({"ticker": n["ticker"], "why": f"nyhet ({n['source']}{side}): {n['title'][:90]}"})
     net_buys = D.insider_net_buys(insider)      # förvärv minus avyttringar per person, så att växlingar inte räknas
+    today = datetime.now(C.TZ).strftime("%Y-%m-%d")
+    try:                                        # FI visar samma post i tre dagar: den triggar bara första dagen
+        ins_seen = store.first_seen(("insyn", "insynsprogram"))
+    except Exception as ex:
+        ins_seen = {}
+        log(f"kunde inte läsa tidigare insynstriggers: {ex}")
     for i in net_buys:
         # osäker: priset långt från aktiens kurs. Texten bär postens egen valuta, så att den inte ändras med växelkursen
         # varje tick (då skulle samma köp loggas och väcka boten om och om igen)
         if i["value_sek"] is None or i["value_sek"] < C.TRIG_INSIDER_KR or i.get("flag") == "osäker":
             continue
+        amount = f"{i['value']:,.0f}".replace(",", " ")
+        who = D.insider_who(i)                  # namn, roll och om köpet gjorts av en närstående (t.ex. ett ägarbolag)
         if i.get("flag") == "program":                                    # aktieprogram: aldrig en stark signal
-            triggers.append({"ticker": i["ticker"], "why": f"insynsprogram: trolig programtilldelning {i['value']:,.0f} "
-                                                           f"{i['currency']} av {i['role']}".replace(",", " ")})
+            tr = {"ticker": i["ticker"], "why": f"insynsprogram: trolig programtilldelning {amount} {i['currency']} till {who}"}
         else:
-            triggers.append({"ticker": i["ticker"], "strong": i["value_sek"] >= C.WAKE_INSIDER_KR,
-                             "why": f"insynsköp {i['value']:,.0f} {i['currency']} netto av {i['role']}".replace(",", " ")})
+            tr = {"ticker": i["ticker"], "strong": i["value_sek"] >= C.WAKE_INSIDER_KR,
+                  "why": f"insynsköp {amount} {i['currency']} netto av {who}"}
+        first = ins_seen.get((i["ticker"], store.event_key(E.event_type(tr["why"]), tr["why"])))
+        if first and first < today:
+            continue                            # redan sedd en tidigare dag: rundan har bedömt köpet
+        triggers.append(tr)
 
     def safe(fn, default):
         try:
@@ -192,6 +255,10 @@ def _run(force=False):
     analyst = safe(E.analyst, [])
     attention = safe(E.attention, {})
     calendar = MC.upcoming(safe(MC.events, MC.cached()), days=10)
+    sec = safe(SEC.run, {})                        # utan kontaktuppgift i User-Agent: inga anrop, tomt
+    triggers += safe(lambda: SEC.triggers(sec, held_und), [])
+    reddit = safe(RD.mentions, {})                 # ApeWisdom, en gång i timmen
+    triggers += safe(lambda: RD.triggers(reddit), [])
     # optionsflödet hämtas bara när USA är öppet (eller vid --force): annars är det gårdagens siffror en gång till
     optflow = safe(OF.flow, {}) if "US" in open_mkts or force else json.loads(OF.FLOW.read_text(encoding="utf-8")) if OF.FLOW.exists() else {}
     if "US" in open_mkts:
@@ -202,8 +269,9 @@ def _run(force=False):
             tgt = f", riktkurs {a['prev_target']:.0f} -> {a['target']:.0f}" if a["target"] else ""
             triggers.append({"ticker": a["ticker"], "why": f"analytiker {a['firm']}: {a['action']} {a['from'] or '–'} -> {a['to']}{tgt}"})
     # kluster: bara den dag klustret bildas (eller växer), inte varje dag i sju dagar
-    hist = D.insider_clean(safe(lambda: store.recent_insider(C.INSIDER_CLUSTER_DAYS), []), prices, ins_fx)
-    today = datetime.now(C.TZ).strftime("%Y-%m-%d")
+    # bara bevakade bolag: insynsköp bakom kandidater utanför listan sparas också i tabellen (bot/discover.py)
+    hist = D.insider_clean([r for r in safe(lambda: store.recent_insider(C.INSIDER_CLUSTER_DAYS), []) if r["ticker"] in C.WATCHLIST],
+                           prices, ins_fx)
     before = {c["ticker"]: c["persons"] for c in D.insider_clusters([r for r in hist if r["published"][:10] < today])}
     for c in D.insider_clusters(hist):
         if c["persons"] > before.get(c["ticker"], 0):
@@ -228,6 +296,9 @@ def _run(force=False):
             triggers.append({"ticker": e["ticker"], "why": f"rapport {e['date']} och vi har en position i den", "strong": True})
         elif e["days"] <= 1:
             triggers.append({"ticker": e["ticker"], "why": f"rapport {e['date']}"})
+    # utfall mot konsensus (EPS) för rapporter som just kommit
+    eps = safe(X.eps_results, {})
+    triggers += X.eps_triggers(eps, held_und)
     for t, v in short_pos.items():
         if v.get("prev_pct") is not None and abs(v["pct"] - v["prev_pct"]) >= 0.5:
             triggers.append({"ticker": t, "why": f"blankning {v['prev_pct']:.2f} % -> {v['pct']:.2f} %"})
@@ -235,7 +306,7 @@ def _run(force=False):
         if n["ticker"] in held_und:
             for tr in triggers:
                 if tr["ticker"] == n["ticker"] and tr["why"].startswith("nyhet") and "nämns bara" not in tr["why"]:
-                    tr["strong"] = True
+                    tr["strong"] = tr["held"] = True
     for s_ in sig:
         if s_["market"] in open_mkts and s_["ticker"] in live and abs(s_["rel"]) >= C.WAKE_REL_MOVE and (s_["vol_ratio"] or 0) >= C.TRIG_VOLUME_RATIO:
             triggers.append({"ticker": s_["ticker"], "why": f"{s_['rel']:+.1%} mot index på {s_['vol_ratio']}x volym", "strong": True})
@@ -254,6 +325,12 @@ def _run(force=False):
         log(f"kandidatsökning misslyckades: {ex}")
 
     snap = L.snapshot(prices, fx, bench_px.get("SE"), bench_px.get("US"))
+    for b, bp in books.items():
+        try:
+            with B.use(b):
+                L.snapshot(bp, fx, bench_px.get("SE"), bench_px.get("US"))
+        except Exception as ex:
+            log(f"[{B.name(b)}] värderingen misslyckades: {ex!r}")
     markets = {m: {"status": hours.status(m), "hours": hours.hours_today(m), "bench": bench_px.get(m),
                    "bench_name": C.MARKETS[m]["bench_name"]} for m in C.MARKETS}
     store.put_macro(snap["ts"], macro)
@@ -262,12 +339,13 @@ def _run(force=False):
                      "new": n in new_news, "excerpt": (n.get("full_text") or "")[:300]} for n in (new_news + [n for n in news if n not in new_news])[:20]]
     latest = {"ts": snap["ts"], "markets": markets, "fx": fx, "equity": snap,
               "signals": sorted(sig, key=lambda s: -abs(s["rel"])),
-              "quotes": quotes, "news": compact_news, "insider": sorted(net_buys, key=lambda i: -i["value"])[:10],
+              "quotes": quotes, "extra": extra_px, "news": compact_news, "insider": sorted(net_buys, key=lambda i: -i["value"])[:10],
               "earnings": upcoming, "shorts": dict(sorted(short_pos.items(), key=lambda kv: -kv[1]["pct"])[:8]),
               "macro": macro, "analyst": analyst[:10], "calendar": calendar, "premarket": premarket,
               "optflow": {"ts": optflow.get("ts"), "tickers": dict(sorted(
                   ((t, v) for t, v in optflow.get("tickers", {}).items() if v.get("unusual") or v.get("vol_ratio")),
                   key=lambda kv: -(kv[1].get("vol_ratio") or 0))[:8])},
+              "reddit": {"ts": reddit.get("ts"), "tickers": dict(list(reddit.get("tickers", {}).items())[:8])},
               "attention": dict(sorted(attention.items(), key=lambda kv: -kv[1]["ratio"])[:6]), "triggers": triggers}
     (C.DATA / "latest.json").write_text(json.dumps(latest, ensure_ascii=False, indent=1), encoding="utf-8")
     n_ev = E.log_history(snap["ts"], sig, triggers, {**cand_px, **prices})

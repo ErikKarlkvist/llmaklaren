@@ -44,6 +44,14 @@ def allow_local_network(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def stops_voluntary(monkeypatch):
+    """Testerna kör alltid det som gäller efter brytdatumet: Termy har inget automatiskt stopp eller vinstskydd.
+    Övergången för äldre poster har ett eget test."""
+    from bot import bots as B
+    monkeypatch.setitem(B.BOTS["main"]["rules"], "legacy_before", "2000-01-01")
+
+
+@pytest.fixture(autouse=True)
 def no_network(monkeypatch):
     def deny(*a, **k):
         raise RuntimeError("Nätverk är avstängt i testerna. Mocka anropet.")
@@ -111,7 +119,7 @@ def offline(monkeypatch, open_markets):
         return out
 
     import tick
-    from bot import data as D, discover, edge as E, extras as X, macrocal as MC, optflow as OF
+    from bot import data as D, discover, edge as E, extras as X, macrocal as MC, optflow as OF, reddit as RD, sec as SEC
     monkeypatch.setattr(D, "fetch_bars", fetch_bars)
     monkeypatch.setattr(D, "fetch_news", lambda: [])
     monkeypatch.setattr(D, "fetch_ticker_news", lambda *a, **k: [])
@@ -120,12 +128,17 @@ def offline(monkeypatch, open_markets):
     monkeypatch.setattr(tick, "load_insider", lambda: [])
     monkeypatch.setattr(X, "upcoming_earnings", lambda days=4: [])
     monkeypatch.setattr(X, "shorts", lambda force=False: {})
+    monkeypatch.setattr(X, "_eps_frame", lambda ticker: None)
     monkeypatch.setattr(E, "macro", lambda *a, **k: {})
     monkeypatch.setattr(E, "analyst", lambda *a, **k: [])
     monkeypatch.setattr(E, "attention", lambda *a, **k: {})
     monkeypatch.setattr(discover, "run", lambda *a, **k: {})
     monkeypatch.setattr(MC, "_fetch", lambda now: [])
     monkeypatch.setattr(OF, "_chains", lambda ticker, today: [])
+    monkeypatch.setattr(SEC, "agent", lambda: None)          # ingen kontaktuppgift till SEC i testerna
+    monkeypatch.setattr(RD, "_page", lambda n: {"pages": 1, "results": []})
+    from bot import rulebots as RB                # Momos dagskurser: px["_closes"] = {ticker: [kurser]}
+    monkeypatch.setattr(RB, "daily_closes", lambda tickers: {t: c for t, c in px.get("_closes", {}).items() if t in tickers})
     # learn.py startas annars i bakgrunden vid dagens första tick
     (C.DATA / "learn.json").write_text("{}", encoding="utf-8")
     return px

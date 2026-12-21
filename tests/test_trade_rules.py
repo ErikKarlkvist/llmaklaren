@@ -21,11 +21,13 @@ def test_kop_utan_kurs_stoppas():
     nej(trade.buy, "BOL.ST", 1, "test", match="kurs")
 
 
-def test_max_25_procent_per_aktie(latest):
+def test_inget_tak_per_aktie_men_kassan_ar_gransen(latest):
+    """Taket på 25 % per aktie togs bort 2026-12-19: boten väljer själv storlek."""
     latest({"BOL.ST": 480.0})
-    nej(trade.buy, "BOL.ST", 6, "test", match="25%")      # 2 880 kr av 10 000
-    trade.buy("BOL.ST", 5, "test")                          # 2 400 kr går bra
-    assert L.orders()[0]["qty"] == "5"
+    nej(trade.buy, "BOL.ST", 21, "test", match="räcker inte")   # 10 080 kr av 10 000 i kassan
+    trade.buy("BOL.ST", 5, "test")
+    trade.buy("BOL.ST", 12, "test")                         # 8 160 kr i en aktie går bra
+    assert [o["qty"] for o in L.orders()] == ["5", "12"]
     assert "KÖP 5 BOL.ST" in (C.DATA / "journal.md").read_text(encoding="utf-8")
 
 
@@ -37,11 +39,14 @@ def test_inget_tak_pa_antal_innehav(latest):
     assert len(L.orders()) == len(tks)
 
 
-def test_max_kop_per_vecka(latest):
+def test_manga_kop_pa_en_vecka_varnar_men_stoppar_inte(latest, capsys):
     latest({"TELIA.ST": 40.0})
     for _ in range(C.MAX_BUYS_PER_WEEK):
         trade.buy("TELIA.ST", 1, "test")
-    nej(trade.buy, "TELIA.ST", 1, "test", match="per vecka")
+    assert "OBS" not in capsys.readouterr().out
+    trade.buy("TELIA.ST", 1, "test")
+    assert f"OBS: {C.MAX_BUYS_PER_WEEK + 1} köp den här veckan" in capsys.readouterr().out
+    assert len(L.orders()) == C.MAX_BUYS_PER_WEEK + 1
 
 
 def test_kassan_raknar_med_vantande_kop(latest):
@@ -51,17 +56,66 @@ def test_kassan_raknar_med_vantande_kop(latest):
     nej(trade.buy, "NVDA", 1, "test", match="kassa")         # 2 000 kr till räcker inte
 
 
-def test_certifikat_max_15_procent(latest):
-    latest({"NVDA": 150.0})
-    nej(trade.cert, "bull", "NVDA", "3", "1600", "test", match="15%")
-    trade.cert("bull", "NVDA", "3", "1500", "test")
+# Storlekstaken är riktmärken sedan 2026-12-19: boten varnas med lärdomen bakom, men avgör själv.
+
+def test_stort_certifikat_pa_aktie_varnar_men_laggs(latest, capsys):
+    latest({"NVDA": 150.0, "AAPL": 200.0})
+    trade.cert("bull", "NVDA", "3", "1000", "test")
+    assert "OBS" not in capsys.readouterr().out                # 10 %: inom riktmärket
+    trade.cert("bull", "AAPL", "3", "1500", "test")           # som TSLA-minin 30/11
+    out = capsys.readouterr().out
+    assert "OBS: 1500 kr är 15% av portföljen i en derivatposition på en enskild aktie (riktmärke 10%)" in out
+    assert "TSLA-minin" in out and len(L.orders()) == 2
 
 
-def test_derivat_totalt_max_40_procent_raknar_vantande(latest):
-    latest({"NVDA": 150.0, "AAPL": 200.0, "MSFT": 400.0})
-    trade.cert("bull", "NVDA", "3", "1500", "test")
-    trade.cert("bull", "AAPL", "3", "1500", "test")
-    nej(trade.cert, "bull", "MSFT", "3", "1500", "test", match="40%")   # 4 500 kr > 4 000 kr
+def test_stort_certifikat_pa_index_varnar_forst_over_15_procent(latest, capsys):
+    latest({"^OMX": 2500.0})
+    trade.cert("bull", "^OMX", "3", "1500", "test")
+    assert "OBS" not in capsys.readouterr().out
+    trade.cert("bear", "^OMX", "3", "1600", "test")
+    out = capsys.readouterr().out
+    assert "på index (riktmärke 15%)" in out and "TSLA-minin" not in out
+
+
+def test_derivat_totalt_varnar_och_raknar_vantande(latest, capsys):
+    latest({"NVDA": 150.0, "AAPL": 200.0, "MSFT": 400.0, "^OMX": 2500.0})
+    trade.cert("bull", "NVDA", "3", "1000", "test")
+    trade.cert("bull", "AAPL", "3", "1000", "test")
+    trade.cert("bull", "^OMX", "3", "1500", "test")
+    assert "derivat totalt" not in capsys.readouterr().out
+    trade.cert("bull", "MSFT", "3", "1000", "test")            # 4 500 kr av 10 000
+    assert "OBS: derivat totalt blir 45% av portföljen (riktmärke 40%)" in capsys.readouterr().out
+    assert len(L.orders()) == 4
+
+
+def test_stor_aktiepost_varnar(latest, capsys):
+    latest({"BOL.ST": 480.0, "ABB.ST": 400.0})
+    trade.buy("BOL.ST", 5, "test")
+    assert "OBS" not in capsys.readouterr().out
+    trade.buy("BOL.ST", 12, "test")
+    assert "OBS: 82% av portföljen i en aktie (innehav och väntande köp)" in capsys.readouterr().out   # 5 + 12 st
+    trade.buy("ABB.ST", 1, "test")
+    assert "OBS" not in capsys.readouterr().out
+
+
+def test_ordern_visar_botens_eget_facit(offline, latest, capsys):
+    """Risken ska boten minnas, inte hindras av: facit för verktyget, skälet och aktien står där ordern läggs."""
+    import tick
+    offline["BOL.ST"] = 480.0
+    L.add_order("BOL.ST", "KÖP", 5, "[styrka] första")
+    tick.main(force=True)
+    offline["BOL.ST"] = 440.0
+    L.add_order("BOL.ST", "SÄLJ", 5, "sälj")
+    tick.main(force=True)
+    capsys.readouterr()
+    trade.buy("BOL.ST", 2, "[styrka] igen")
+    out = capsys.readouterr().out
+    assert "Minne: aktie 1 st, -2" in out and "sämst BOL -2" in out
+    assert "skälet relativ styrka 1 st" in out and "tidigare i BOL 1 st" in out
+    trade.buy("ABB.ST", 1, "[insyn] nytt skäl, ny aktie")
+    out = capsys.readouterr().out
+    assert "Minne: aktie 1 st" in out and "skälet insyn" not in out and "tidigare i ABB" not in out
+
 
 
 def test_okand_underliggande(latest):

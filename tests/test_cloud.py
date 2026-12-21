@@ -13,6 +13,7 @@ import pytest
 import q
 import report
 import tick
+import trade
 from bot import cloud, config as C, ledger as L, lock, store
 from conftest import allow_local_network
 
@@ -112,6 +113,7 @@ def test_stopp_och_makulering_skriver_om_ordrar(pg, offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     tick.main(force=True)
+    trade.exit_plan(["BOL", "--stopp", "4"])                     # stoppet är botens eget val sedan 2026-12-21
     offline["BOL.ST"] = 480.0 * (1 - C.STOP_LOSS_PCT) - 1
     tick.main(force=True)
     sells = [o for o in L.orders() if o["side"] == "SÄLJ"]
@@ -135,7 +137,7 @@ def test_q_laser_ur_molnet_och_sql_ar_skrivskyddad(pg, capsys):
     store.put_news("2026-12-02 10:00", [{"link": "https://example.com/a", "source": "MFN", "ticker": "BOL.ST", "title": "Rapport", "text": "x"}])
     q.sql("SELECT ticker, title FROM news")
     assert "BOL.ST | Rapport" in capsys.readouterr().out
-    with pytest.raises(Exception):
+    with pytest.raises(SystemExit, match="SQL-fel"):             # q.sql ger en rad i stället för en traceback
         q.sql("DELETE FROM news")
     assert store.connect().execute("SELECT count(*) FROM news").fetchone()[0] == 1
 
@@ -237,3 +239,33 @@ def test_laset_slapper_inte_in_tva(pg, monkeypatch):
                 pass
     with lock.held():                                               # släppt efteråt
         pass
+
+
+@needs_db
+def test_botarna_i_molnet_far_egen_bokforing_och_rubbar_aldrig_termys_filer(pg, offline):
+    """Bokföringen går per portfolio, men filerna (docs) och låset ligger alltid under main. En annan bots filer har
+    sökvägen bots/<id>/… i namnet, så att en bots körning aldrig kan skriva över Termys dagbok eller strategi."""
+    import trade
+    from bot import bots as B
+    offline["BOL.ST"] = 480.0
+    L.add_order("BOL.ST", "KÖP", 5, "test")
+    trade.note("Termys rad")
+    with B.use("fri"):
+        L.add_order("ABB.ST", "KÖP", 3, "[övrigt] fri")
+        trade.note("Nettan rad")
+        cloud.push()                                             # som när en av Nettans rundor avslutas
+    tick.main(force=True)
+    cloud.push()
+    con = store.connect()
+    ports = {r[0] for r in con.execute("SELECT DISTINCT portfolio FROM docs").fetchall()}
+    assert ports == {"main"}
+    names = {r[0] for r in con.execute("SELECT name FROM docs").fetchall()}
+    assert {"journal.md", "bots/fri/journal.md"} <= names
+    body = con.execute("SELECT body FROM docs WHERE name='journal.md'").fetchone()[0]
+    assert "Termys rad" in body and "Nettan" not in body
+    trades = {(r[0], r[1]) for r in con.execute("SELECT portfolio, ticker FROM trades").fetchall()}
+    assert trades == {("main", "BOL.ST"), ("fri", "ABB.ST")}
+    eq = {r[0]: r[1] for r in con.execute("SELECT portfolio, count(*) FROM equity GROUP BY portfolio").fetchall()}
+    assert eq == {b: 1 for b in B.ORDER}
+    _, pos = L.state()
+    assert set(pos) == {"BOL.ST"}

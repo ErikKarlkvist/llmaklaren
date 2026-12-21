@@ -7,12 +7,20 @@
   python trade.py option put|call ^OMX 3200 2026-12 1 "motivering"    option, lösenpris, förfallomånad, kontrakt
   Köp måste börja med skälet som tagg, t.ex. "[rapport] Q2 över förväntan": insyn, rapport, styrka, nyhet, momentum,
   analytiker, makro, rörelse eller övrigt. Taggen avgör vilket skäl affären mäts under i `q.py eval`.
+  Villkorat köp (buy, cert, mini): lägg till --vwap, --håller, --efter HH:MM, --över KURS eller --under KURS sist.
+  Ticken fyller ordern först när underliggande uppfyller villkoren, och makulerar den annars (--dagar N, standard
+  idag och nästa handelsdag). T.ex. trade.py buy JBL 1 "[rapport] drift dag ett" --vwap --efter 20:30
   python trade.py sell <ticker eller instrument-id> <antal|all> "motivering"
   python trade.py cancel <order-id>
+  python trade.py --bot mon filled <order-id> <kurs> [antal] [--courtage KR]   bokför ett verkligt avslut hos mäklaren (bara en bot
+                                                                      med riktigt konto: där är buy och sell förslag som Erik godkänner)
+  python trade.py --bot mon connected [ÅÅÅÅ-MM-DD]                   Erik har slagit på eller förnyat mäklarens koppling (gäller 90 dagar)
   python trade.py exit                                                utgångar som ticken sköter: stopp, vinstskydd, mål, villkor
   python trade.py exit TICKER [--mål 10] [--under 640] [--över 700]   sälj allt vid +10 % från inköp, eller när underliggande
                                                                       aktie bryter nivån (fylls när instrumentet går att handla)
-  python trade.py exit TICKER clear                                   tar bort mål och villkor (stopp och vinstskydd gäller alltid)
+  python trade.py exit TICKER --stopp 4 --vinstskydd på               eget stopp i procent från inköp, och vinstskydd som flyttar upp det.
+                                                                      Inget av dem är automatiskt för Termy och Nettan: sätt dem själv
+  python trade.py exit TICKER clear                                   tar bort postens egna utgångar (botens grundregel gäller)
   python trade.py status
   python trade.py note "rad till dagboken"
   python trade.py skip TICKER upp|ned "motivering"                    jag avstod från en affär som reglerna nästan eller helt
@@ -30,6 +38,11 @@
   python trade.py ask "fråga till boten"                              Erik frågar. Boten väcks direkt i frågeläge och svarar
   python trade.py ask --later "fråga"                                 frågan väntar till nästa runda (utan text: öppna frågor)
   python trade.py answer <fråge-id> "svar"                            boten svarar på en fråga
+
+  --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, mon, tes. Samma som STOCKBOT_PORTFOLIO.
+  python trade.py --bot fri round                                     första steget i Nettans runda: härifrån stoppas trade.py
+                                                                      och q.py som inte har --bot fri (i tre timmar)
+  Regelbotarna (momentum, index) handlar bara själva i ticken. Bevakningslistan är gemensam och ändras bara av Termy.
 """
 import json
 import re
@@ -39,9 +52,9 @@ from urllib.parse import urlsplit
 
 from contextlib import nullcontext
 
-from bot import config as C, exits as EX, hours, instruments as I, ledger as L, lock, review, rotate, store, watchlist as W
+from bot import bots as B, conds as CO, config as C, data as D, exits as EX, hours, instruments as I, ledger as L, lock, review, rotate, store, watchlist as W
 
-JOURNAL = C.DATA / "journal.md"
+JOURNAL = C.BotPath("journal.md")
 
 
 def latest():
@@ -54,6 +67,8 @@ def latest():
     for m, v in d.get("markets", {}).items():
         if v.get("bench"):
             prices[C.MARKETS[m]["benchmark"]] = v["bench"]
+    prices.update(d.get("extra") or {})          # de andra botarnas innehav utanför bevakningslistan
+    prices.update(_OUTSIDE)                      # kurser som den här körningen hämtat utanför listan (outside)
     fx = d.get("fx", {})
     reg = I.load()
     _, pos = L.state()
@@ -62,6 +77,32 @@ def latest():
         if q is not None:
             prices[iid] = q
     return prices, fx
+
+
+_OUTSIDE = {}
+OUTSIDE_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,15}(\.ST)?$")     # Stockholm (.ST) eller USA (ingen ändelse)
+
+
+def outside(tk):
+    """Andra botar än Termy får handla aktier utanför bevakningslistan, som är Termys. Kursen hämtas från Yahoo nu,
+    och ticken hämtar sedan kurser för allt de äger eller väntar på (tick.other_tickers). Ger kursen, eller None."""
+    if B.current() == "main" or not OUTSIDE_RE.match(tk):
+        return None
+    if tk not in _OUTSIDE:
+        try:
+            df = D.fetch_bars([tk], period="5d").get(tk)
+        except Exception:
+            df = None
+        if df is None or not len(df):
+            return None
+        _OUTSIDE[tk] = float(df["Close"].iloc[-1])
+    return _OUTSIDE[tk]
+
+
+def not_listed(tk):
+    if B.current() == "main":
+        return f"Nej: {tk} finns inte i bevakningslistan"
+    return f"Nej: Yahoo har ingen kurs för {tk}. Svenska aktier skrivs med .ST (t.ex. EVO.ST), amerikanska utan ändelse (t.ex. COST)"
 
 
 def resolve_underlying(u):
@@ -73,7 +114,9 @@ def resolve_underlying(u):
         return u
     if u + ".ST" in C.WATCHLIST:
         return u + ".ST"
-    sys.exit(f"Nej: okänd underliggande {u}")
+    if outside(u) is not None:                    # andra botar: även utanför listan, skrivet exakt som hos Yahoo
+        return u
+    sys.exit(f"Nej: okänd underliggande {u}" + ("" if B.current() == "main" else ". " + not_listed(u)[4:]))
 
 
 def order_cost(o, prices, fx, reg=None):
@@ -103,14 +146,58 @@ def deriv_exposure(pos, prices, fx=None):
     return held + pending
 
 
+NOTES = []          # varningar till den order som läggs nu: de stoppar ingenting, boten avgör själv
+
+
+def warn(text):
+    NOTES.append(text)
+
+
+def memory(kind, reason, und):
+    """Botens eget facit för samma verktyg, samma skäl och samma aktie, på en rad. Risken ska boten minnas och väga
+    själv, inte hindras av: därför står facit här, där ordern läggs. Ett fel här får aldrig stoppa en order."""
+    try:
+        return _memory(kind, reason, und)
+    except Exception:
+        return ""
+
+
+def _memory(kind, reason, und):
+    p = C.DATA / "latest.json"
+    marks, fx = review.current(json.loads(p.read_text(encoding="utf-8")) if p.exists() else {})
+    rows = review.positions(L.trades(), L.equity_rows(), marks, fx, I.load())
+
+    def line(name, g):
+        a = [r["alpha"] for r in g if r["alpha"] is not None]
+        worst = min(g, key=lambda r: r["pnl"])
+        return (f"{name} {len(g)} st, {sum(r['pnl'] for r in g):+.0f} kr, {sum(x > 0 for x in a)} av {len(a)} slog index"
+                + (f", sämst {worst['ticker'].removesuffix('.ST')} {worst['pnl']:+.0f} kr ({worst['ret']:+.0%})" if worst["pnl"] < 0 else ""))
+    why = review.reason_class(reason)
+    parts = [line(name, g) for name, g in ((review.KINDS.get(kind, kind), [r for r in rows if r["kind"] == review.KINDS.get(kind, kind)]),
+                                            (f"skälet {why}", [r for r in rows if r["why"] == why]),
+                                            (f"tidigare i {und.removesuffix('.ST')}", [r for r in rows if r.get("und") == und])) if g]
+    return "Minne: " + " · ".join(parts) if parts else ""
+
+
+def after_order(kind, reason, und):
+    """Varningarna och botens eget facit, utskrivna efter att ordern lagts."""
+    for n in NOTES:
+        print("OBS: " + n)
+    NOTES.clear()
+    m = memory(kind, reason, und)
+    if m:
+        print(m)
+
+
 def common_checks(tk, cash, pos, eq, pending_cost, cost):
     if buys_this_week() >= C.MAX_BUYS_PER_WEEK:
-        sys.exit(f"Nej: max {C.MAX_BUYS_PER_WEEK} köp per vecka")
+        warn(f"{buys_this_week() + 1} köp den här veckan (riktmärke {C.MAX_BUYS_PER_WEEK}). Varje rundtur kostar 0,6–1,1 % i avgifter.")
     if cost + pending_cost > cash:
         sys.exit(f"Nej: kassa {cash:.2f} räcker inte (väntande köp {pending_cost:.0f} kr)")
 
 
 def deriv_order(iid, qty, amount, est_cost, reason):
+    NOTES.clear()
     prices, fx = latest()
     cash, pos = L.state()
     try:
@@ -123,24 +210,40 @@ def deriv_order(iid, qty, amount, est_cost, reason):
             I.save(reg)
         raise
     spec = I.get(iid)
-    o = L.add_order(iid, "KÖP", qty, reason, amount)
+    o = L.add_order(iid, "KÖP", qty, reason, amount, note=CO.MARK if COND else "")
+    cond_attach(o)
     text = I.describe(iid, spec, "KÖP", qty or 0, (est_cost / qty) if qty else 0, est_cost)
     note(f"{text}. {reason}")
     when = "nästa tick" if I.tradable(spec, hours.is_open) else "första tick då marknaden är öppen"
     print(f"Order {o['id']} lagd, fylls vid {when}:\n  {text}")
-    warn = calendar_warning()
-    if warn:
-        print(warn)
+    cal = calendar_warning()
+    if cal:
+        print(cal)
+    after_order(spec["kind"], reason, spec["underlying"])
+    return o
+
+
+def deriv_cap(spec):
+    """Riktmärke per derivatposition (en varning, ingen spärr): index (^OMX, ^GSPC) har MAX_DERIV_PCT, en enskild aktie det lägre MAX_DERIV_PCT_STOCK,
+    eftersom en aktie kan gapa förbi stoppen på en nyhet över natten."""
+    und = (spec or {}).get("underlying", "")
+    if und.startswith("^"):
+        return C.MAX_DERIV_PCT, "på index"
+    return C.MAX_DERIV_PCT_STOCK, "på en enskild aktie"
 
 
 def deriv_checks(iid, amount, est_cost, prices, fx, cash, pos):
     eq = cash + L.value(pos, prices, fx)
     already = pos.get(iid, {}).get("qty", 0) * (prices.get(iid) or pos.get(iid, {}).get("avg_local", 0)) + pending_for(iid, prices, fx)
-    if already + est_cost > eq * C.MAX_DERIV_PCT:
-        sys.exit(f"Nej: {already + est_cost:.0f} kr > {C.MAX_DERIV_PCT:.0%} av {eq:.0f} kr för en derivatposition")
-    if deriv_exposure(pos, prices, fx) + est_cost > eq * C.MAX_DERIV_TOTAL:
-        sys.exit(f"Nej: derivat totalt skulle överstiga {C.MAX_DERIV_TOTAL:.0%} av portföljen")
     spec = I.get(iid)
+    cap, what = deriv_cap(spec)
+    if already + est_cost > eq * cap:
+        warn(f"{already + est_cost:.0f} kr är {(already + est_cost) / eq:.0%} av portföljen i en derivatposition {what} (riktmärke {cap:.0%})."
+             + (" En enskild aktie kan gapa förbi stoppen: TSLA-minin på 15 % kostade 462 kr när Tesla öppnade −11 % 2026-12-07."
+                if what.endswith("aktie") else ""))
+    total = deriv_exposure(pos, prices, fx) + est_cost
+    if total > eq * C.MAX_DERIV_TOTAL:
+        warn(f"derivat totalt blir {total / eq:.0%} av portföljen (riktmärke {C.MAX_DERIV_TOTAL:.0%}). Hävstången slår åt båda hållen samtidigt en dålig dag.")
     unit = I.quote(iid, spec, prices, fx) if amount else None
     if unit and float(amount) < unit * (1 + I.slippage(spec)):
         sys.exit(f"Nej: {float(amount):.0f} kr räcker inte till en enhet (ca {unit * (1 + I.slippage(spec)):.0f} kr per enhet)")
@@ -165,7 +268,7 @@ def pending_buys(prices, fx):
 def cert(direction, und, lev, amount, reason):
     und = resolve_underlying(und)
     iid = I.make_cert(direction, und, int(lev))
-    deriv_order(iid, 0, float(amount), float(amount), reason)
+    return deriv_order(iid, 0, float(amount), float(amount), reason)
 
 
 def mini(direction, und, lev, amount, reason):
@@ -174,7 +277,7 @@ def mini(direction, und, lev, amount, reason):
     S, lev = prices.get(und), float(lev)
     rate = 1.0 if C.market_of(und) == "SE" else fx.get("USD")
     iid = I.make_mini(direction, und, lev, S / lev * float(rate) if S and rate else None)
-    deriv_order(iid, 0, float(amount), float(amount), reason)
+    return deriv_order(iid, 0, float(amount), float(amount), reason)
 
 
 def option(right, und, strike, ym, contracts, reason):
@@ -205,7 +308,7 @@ def buys_this_week():
 
 
 def note(text):
-    C.DATA.mkdir(exist_ok=True)
+    JOURNAL.parent.mkdir(parents=True, exist_ok=True)
     rotate.journal()                     # förra månadens dagbok flyttas till data/journal/ÅÅÅÅ-MM.md
     with JOURNAL.open("a", encoding="utf-8") as f:
         f.write(f"\n**{datetime.now(C.TZ):%Y-%m-%d %H:%M}** {text}\n")
@@ -233,17 +336,18 @@ def skip(tk, direction, reason):
         return
     rows.append({"id": max((r["id"] for r in rows), default=0) + 1, "ts": ts, "ticker": tk, "dir": d, "price": prices[tk],
                  "market": C.market_of(tk), "why": review.reason_class(reason), "reason": reason[:300]})
-    C.DATA.mkdir(exist_ok=True)
+    review.SKIPS.parent.mkdir(parents=True, exist_ok=True)
     review.SKIPS.write_text(json.dumps(rows[-SKIP_KEEP:], ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"skips.json: avstod {tk} {'upp' if d > 0 else 'ned'} vid {prices[tk]:.2f} [{review.reason_class(reason)}]")
 
 
-BOT = C.DATA / "bot.json"
+BOT = C.BotPath("bot.json")
 BOT_FX = {"rocket", "stonks", "rainUp", "bull", "crab", "candles", "sweat", "sad", "paper", "night"}
 
 
 def bot(lines):
-    """Skriver maskotens repliker (data/bot.json) som report.py lägger i data.json. next_check = nästa schemalagda runda."""
+    """Skriver maskotens repliker (data/bot.json) som report.py lägger i data.json. next_check = när panelen tidigast
+    kan visa nästa rundas repliker: Termys nästa runda, och för en annan bot Termys första runda efter botens egen."""
     out = []
     for raw in lines:
         fx, sep, text = raw.partition("|")
@@ -262,12 +366,12 @@ def bot(lines):
     if sum("fx" in l for l in out) > 1:
         sys.exit("Högst en replik med effekt (det är meme-repliken). Status och strategi skrivs utan effekt.")
     now = datetime.now(C.TZ).replace(microsecond=0)
-    block = {"written": now.isoformat(), "next_check": hours.next_round(now).isoformat(), "lines": out}
+    block = {"written": now.isoformat(), "next_check": hours.next_publish(now, B.rounds()).isoformat(), "lines": out}
     BOT.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
     print(f"bot.json: {len(out)} repliker, nästa koll {block['next_check'][:16].replace('T', ' ')}")
 
 
-TIPS = C.DATA / "tips.json"
+TIPS = C.BotPath("tips.json")
 TIPS_MAX, TIP_TITLE, TIP_WHY = 6, 60, 160
 
 
@@ -303,7 +407,7 @@ def tips(items):
     print(f"tips.json: {len(out)} tips")
 
 
-TALK = C.DATA / "talk.json"
+TALK = C.BotPath("talk.json")
 THINK_MAX, ASK_MAX, ANSWER_MAX, ASK_OPEN, TALK_KEEP = 240, 200, 400, 5, 8
 
 
@@ -315,7 +419,7 @@ def _talk():
 
 
 def _talk_save(t):
-    C.DATA.mkdir(exist_ok=True)
+    TALK.parent.mkdir(parents=True, exist_ok=True)
     TALK.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
 
 
@@ -349,6 +453,8 @@ def ask(parts, now=False):
     skrivs ut. Med --later, eller om väckningen inte går, svarar nästa runda. Utan text: lista öppna frågor."""
     if parts and parts[0] == "--later":
         parts, now = parts[1:], False
+    if B.current() != "main":
+        now = False                              # frågeläget (bot/wake.py) väcker bara Termy. Övriga svarar nästa runda
     t = _talk()
     qs = t.setdefault("questions", [])
     opened = [q for q in qs if not q.get("a")]
@@ -397,8 +503,10 @@ def answer(qid, text):
 
 
 def buy(tk, qty, reason):
-    if tk not in C.WATCHLIST:
-        sys.exit(f"Nej: {tk} finns inte i bevakningslistan")
+    NOTES.clear()
+    tk = tk.upper()
+    if tk not in C.WATCHLIST and outside(tk) is None:
+        sys.exit(not_listed(tk))
     prices, fx = latest()
     px = prices.get(tk)
     if px is None:
@@ -410,15 +518,59 @@ def buy(tk, qty, reason):
     rate = L.fx_rate(C.MARKETS[mkt]["currency"], fx)
     cost = px * qty * (1 + C.SLIPPAGE) * rate
     fees = sum(L.costs(mkt, px * qty, rate))
-    held = pos.get(tk, {}).get("qty", 0) * px * rate + pending_for(tk, prices, fx)
-    if held + cost > eq * C.MAX_POSITION_PCT:
-        sys.exit(f"Nej: {held + cost:.0f} kr > {C.MAX_POSITION_PCT:.0%} av {eq:.0f} kr")
     common_checks(tk, cash, pos, eq, pending_cost, cost + fees)
-    o = L.add_order(tk, "KÖP", qty, reason)
+    o = L.add_order(tk, "KÖP", qty, reason, note=CO.MARK if COND else "")
+    cond_attach(o)
     cur = C.MARKETS[mkt]["currency"]
     note(f"KÖP {qty} {tk} (~{px:.2f} {cur}): {reason}")
     when = "nästa tick" if hours.is_open(mkt) else f"första tick när {C.MARKETS[mkt]['name']} öppnar"
-    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls vid {when}")
+    when = f"när Erik godkänt den hos {B.live()}" if B.live() else when
+    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls {'' if B.live() else 'vid '}{when}")
+    total = pos.get(tk, {}).get("qty", 0) * px * rate + pending_for(tk, prices, fx)      # innehav + allt som väntar, med den här
+    if total > eq * C.BIG_POSITION_PCT:
+        warn(f"{total / eq:.0%} av portföljen i en aktie (innehav och väntande köp). Inget tak, men en enda nyhet avgör då månaden.")
+    after_order("stock", reason, tk)
+    return o
+
+
+COND_DIR = {"bull": 1, "long": 1, "bear": -1, "short": -1}
+
+
+def cond_check(cmd, a, cond):
+    """Prövar ett villkorat köp innan ordern läggs. Ger (underliggande, håll)."""
+    if cmd not in ("buy", "cert", "mini"):
+        sys.exit("Nej: villkor går bara att sätta på buy, cert och mini")
+    if cmd == "buy":
+        und, d = a[1].upper(), 1
+    else:
+        d = COND_DIR.get(a[1].lower())
+        if d is None:
+            sys.exit(f"Nej: förstår inte {a[1]}")
+        und = resolve_underlying(a[2])
+    # sista minuten instrumentet går att handla, svensk tid: derivat följer Stockholm, aktier sin egen börs
+    last = C.MARKETS["SE" if cmd != "buy" else C.market_of(und)]
+    close = datetime.now(last["tz"]).replace(hour=last["close"].hour, minute=last["close"].minute).astimezone(C.TZ).strftime("%H:%M")
+    if cond.get("after") and cond["after"] >= close:
+        sys.exit(f"Nej: --efter {cond['after']} går aldrig att fylla, {'certifikat och minis' if cmd != 'buy' else und} handlas bara till {close} svensk tid."
+                 + (" Köp aktien med buy om du vill handla på kvällen." if cmd != "buy" and C.market_of(und) == "US" else ""))
+    if und.startswith("^") and cond.get("vwap"):
+        sys.exit("Nej: index har ingen volym hos Yahoo, så --vwap går inte på ett index. Använd --håller, --över eller --under.")
+    return und, d
+
+
+COND = None         # (underliggande, håll, villkor) för den order som läggs nu. Sätts av main före buy, cert eller mini
+
+
+def cond_attach(o):
+    """Fäster villkoret direkt när ordern skapats, före allt annat: en order som märkts som villkorad ska aldrig
+    kunna ligga utan sitt villkor (och gör den det ändå håller ticken den, se conds.sweep)."""
+    if not COND:
+        return
+    und, d, cond = COND
+    c = CO.add(o, und, d, cond)
+    text = CO.describe(c)
+    note(f"VILLKOR på order {o['id']} ({o['ticker']}): fylls bara {text}")
+    print(f"Villkor: ticken fyller ordern först {text}. Slår det inte in makuleras ordern.")
 
 
 def sell(tk, qty, reason):
@@ -430,18 +582,27 @@ def sell(tk, qty, reason):
         sys.exit(f"Nej: äger {pos.get(tk, {}).get('qty', 0)} {tk}")
     o = L.add_order(tk, "SÄLJ", qty, reason)
     note(f"SÄLJ {qty} {tk}: {reason}")
-    print(f"Order {o['id']} lagd: SÄLJ {qty} {tk}, fylls vid nästa tick")
+    print(f"Order {o['id']} lagd: SÄLJ {qty} {tk}, fylls " + (f"när Erik godkänt den hos {B.live()}" if B.live() else "vid nästa tick"))
 
 
-EXIT_FLAGS = {"--mål": "target", "--mal": "target", "--under": "under", "--över": "over", "--over": "over"}
+EXIT_FLAGS = {"--mål": "target", "--mal": "target", "--under": "under", "--över": "over", "--over": "over",
+              "--stopp": "stop", "--stop": "stop", "--vinstskydd": "trail"}
+ON_OFF = {"på": True, "pa": True, "on": True, "ja": True, "av": False, "off": False, "nej": False}
 
 
 def exit_name(tk, names):
-    """RUSTA, rusta.st eller bull-meta-x2-1 -> namnet som innehavet eller det väntande köpet har."""
+    """RUSTA, rusta.st eller bull-meta-x2-1 -> namnet som innehavet eller det väntande köpet har. Underliggande aktie
+    duger också (JBL -> BULL-JBL-X2-1) när bara ett innehav eller väntande köp har den."""
     up = tk.upper()
     for cand in (tk, up, up + ".ST"):
         if cand in names:
             return cand
+    reg = I.load()
+    by_und = [n for n in names if n in reg and reg[n]["underlying"] in (up, up + ".ST")]
+    if len(by_und) == 1:
+        return by_und[0]
+    if by_und:
+        sys.exit(f"Nej: flera poster har {up} som underliggande, skriv instrumentets namn: {', '.join(sorted(by_und))}")
     sys.exit(f"Nej: {tk} varken ägs eller väntar på köp ({', '.join(sorted(names)) or 'inga innehav'})")
 
 
@@ -455,9 +616,11 @@ def exit_plan(args):
     if not args:
         for tk, p in pos.items():
             und = EX.underlying(tk, reg.get(tk))
-            print(f"  {tk:16} {EX.describe(plans.get(tk), p, und) or 'inget stopp (option)'}")
+            print(f"  {tk:16} {EX.describe(plans.get(tk), p, und) or 'inget stopp'}")
         for tk in sorted(waiting - set(pos)):
-            print(f"  {tk:16} väntar på köp")
+            plan = plans.get(tk) or {}
+            shown = EX.own_text(plan)
+            print(f"  {tk:16} väntar på köp" + (f" · utgång när köpet fyllts: {shown}" if shown else ""))
         if not pos and not waiting:
             print("Inga innehav.")
         return
@@ -467,15 +630,22 @@ def exit_plan(args):
         for k in EX.KEYS:
             plan.pop(k, None)
         EX.save(plans)
-        print(f"exits.json: {tk} har inga mål eller villkor kvar. Stopp och vinstskydd gäller som vanligt.")
+        print(f"exits.json: {tk} har inga egna utgångar kvar. Bara botens grundregel gäller.")
         return
     und = EX.underlying(tk, reg.get(tk))
     und_px = prices.get(und)
+    if und_px is None:                           # en aktie utanför listan som ticken inte hunnit hämta än (väntande köp)
+        und_px = outside(und)
     rest = args[1:]
     if not rest or len(rest) % 2:
-        sys.exit("Använd: trade.py exit TICKER [--mål PROCENT] [--under KURS] [--över KURS] | clear")
+        sys.exit("Använd: trade.py exit TICKER [--mål PROCENT] [--stopp PROCENT] [--vinstskydd på|av] [--under KURS] [--över KURS] | clear")
     for flag, raw in zip(rest[::2], rest[1::2]):
         key = EXIT_FLAGS.get(flag.lower())
+        if key == "trail":
+            if raw.lower() not in ON_OFF:
+                sys.exit("Nej: --vinstskydd på eller av")
+            plan[key] = ON_OFF[raw.lower()]
+            continue
         try:
             val = float(raw.replace(",", ".").rstrip("%"))
         except ValueError:
@@ -486,13 +656,21 @@ def exit_plan(args):
             if val > 300:
                 sys.exit("Nej: mål anges i procent från inköp, t.ex. --mål 10")
             val = round(val / 100, 4)
+        elif key == "stop":
+            if (I.get(tk) or {}).get("kind") == "option":
+                sys.exit("Nej: en option har inget stopp (premien är största förlusten). Använd --mål, --under eller --över.")
+            if val >= 100:
+                sys.exit("Nej: stopp anges i procent från inköp, t.ex. --stopp 4")
+            val = round(val / 100, 4)
         elif und_px is None:
             sys.exit(f"Nej: ingen kurs för {und} i senaste tick")
         elif (key == "under" and val >= und_px) or (key == "over" and val <= und_px):
             sys.exit(f"Nej: {und} står i {und_px:.2f}, så nivån {val:g} skulle sälja direkt. Använd trade.py sell.")
         plan[key] = val
     EX.save(plans)
-    shown = EX.describe(plan, pos[tk], und) if tk in pos else ", ".join(f"{k} {plan[k]:g}" for k in EX.KEYS if k in plan)
+    shown = EX.describe(plan, pos[tk], und) if tk in pos else EX.own_text(plan)
+    if tk in pos and plan.get("trail") and not EX.trail_level(plan, pos[tk]):
+        shown += f" · vinstskydd på (börjar gälla när posten varit uppe {C.TRAIL_START if pos[tk]['kind'] == 'stock' else C.TRAIL_START_DERIV:.0%})"
     print(f"exits.json: {tk}: {shown}")
 
 
@@ -516,7 +694,33 @@ def cancel(oid):
     sys.exit("Hittade ingen väntande order med det id:t")
 
 
+def filled(args):
+    """Bokför ett verkligt avslut hos mäklaren: `filled ORDER-ID KURS [ANTAL] [--courtage KR]`. Bara för en bot med
+    riktigt konto, och bara det som faktiskt står i mäklarens transaktioner."""
+    if not B.live():
+        sys.exit(f"Nej: {B.name()} är en papperportfölj. Där fyller ticken ordern själv.")
+    args, fee = list(args), None
+    if "--courtage" in args:
+        i = args.index("--courtage")
+        fee = float(args[i + 1].replace(",", "."))
+        del args[i:i + 2]
+    if len(args) < 2:
+        sys.exit("Använd: trade.py --bot ID filled ORDER-ID KURS [ANTAL] [--courtage KR]")
+    _, fx = latest()
+    try:
+        t = L.fill_real(args[0], float(args[1].replace(",", ".")), fx, int(args[2]) if len(args) > 2 else None, fee)
+    except (ValueError, KeyError) as ex:
+        sys.exit(f"Nej: {ex}")
+    note(f"AVSLUT {t['side']} {t['qty']} {t['ticker']} à {t['price']:.2f} {t['currency']} hos {B.live()}, "
+         f"courtage {t['courtage_sek']:.2f} kr: {t['reason']}")
+    print(f"Bokfört: {t['side']} {t['qty']} {t['ticker']} à {t['price']:.2f} {t['currency']} = {t['gross_sek']:.2f} kr, "
+          f"courtage {t['courtage_sek']:.2f} kr, växling {t['fx_fee_sek']:.2f} kr. Kassa {t['cash_after']:.2f} kr.")
+
+
 def watch(args):
+    if args and B.current() != "main":
+        sys.exit("Nej: bevakningslistan är gemensam grunddata och ändras bara av Termy. Du kan ändå handla aktier utanför den "
+                 "(svenska med .ST, amerikanska utan ändelse), men de får inga signaler, nyheter eller triggers.")
     if not args:
         d = W.load()
         cur = W.current()
@@ -558,6 +762,7 @@ def watch(args):
 def status():
     cash, pos = L.state()
     prices, fx = latest()
+    print(f"{B.name()} ({B.current()}). ", end="")
     print(f"Kassa: {cash:.2f} kr   Värde: {cash + L.value(pos, prices, fx):.2f} kr   USD/SEK {fx.get('USD', '?')}")
     for m in C.MARKETS:
         print(f"  {C.MARKETS[m]['name']}: {hours.status(m)} ({hours.hours_today(m)} svensk tid)")
@@ -566,31 +771,58 @@ def status():
         px = prices.get(tk, p["avg_local"])
         print(f"  {tk:16} {p['kind']:6} {p['qty']:>5} st  inköp {p['avg_local']:.2f} {p['currency']}  nu {px:.2f}  {px / p['avg_local'] - 1:+.2%}"
               f"  {EX.describe(plans.get(tk), p, EX.underlying(tk, reg.get(tk)))}")
+    conds = CO.load()
     for o in L.orders():
         if o["status"] == "väntar":
-            print(f"  väntar {o['id']} {o['side']} {o['qty']} {o['ticker']}")
+            print(f"  väntar {o['id']} {o['side']} {o['qty']} {o['ticker']}"
+                  + (f" · villkor: {CO.describe(conds[o['id']])}" if o["id"] in conds else ""))
     print(f"Köp denna vecka: {buys_this_week()}/{C.MAX_BUYS_PER_WEEK}")
 
 
+ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit", "filled")
+
 if __name__ == "__main__":
-    a = sys.argv[1:]
+    a = B.take_flag(sys.argv[1:])
     if not a:
         sys.exit(__doc__)
     cmd = a[0]
+    cond = None
+    if cmd in ("buy", "cert", "mini", "option"):     # exit har egna flaggor (--under, --över)
+        try:
+            a, cond = CO.take(a)
+        except ValueError as ex:
+            sys.exit(f"Nej: {ex}")
+    if cmd in ORDER_CMDS and B.current() in B.RULE_BOTS:
+        sys.exit(f"Nej: {B.name()} är en regelbot och handlar bara själv i ticken (bot/rulebots.py).")
+    if B.live() and cmd in ("cert", "mini", "option"):
+        sys.exit(f"Nej: {B.name()} handlar på ett riktigt konto hos {B.live()} och bara aktier och börshandlade fonder (buy, sell).")
+    if B.live() and cond:
+        sys.exit(f"Nej: villkorade köp går inte hos {B.live()}, där varje order godkänns för hand. Lägg förslaget när villkoret är uppfyllt.")
     # order får inte läggas mitt i en tick som fyller och skriver om orders.csv
-    with lock.held() if cmd in ("buy", "cert", "mini", "option", "sell", "cancel", "exit") else nullcontext():
-        if cmd == "buy":
-            buy(a[1], int(a[2]), need_tag(a[3]))
-        elif cmd == "cert":
-            cert(a[1], a[2], a[3], a[4], need_tag(a[5]))
-        elif cmd == "mini":
-            mini(a[1], a[2], a[3], a[4], need_tag(a[5]))
+    with lock.held() if cmd in ORDER_CMDS else nullcontext():
+        COND = (*cond_check(cmd, a, cond), cond) if cond else None
+        if cmd in ("buy", "cert", "mini"):
+            try:
+                (buy(a[1], int(a[2]), need_tag(a[3])) if cmd == "buy" else cert(a[1], a[2], a[3], a[4], need_tag(a[5]))
+                 if cmd == "cert" else mini(a[1], a[2], a[3], a[4], need_tag(a[5])))
+            finally:
+                COND = None
         elif cmd == "option":
             option(a[1], a[2], a[3], a[4], a[5], need_tag(a[6]))
         elif cmd == "sell":
             sell(a[1], a[2], a[3])
         elif cmd == "cancel":
             cancel(a[1])
+        elif cmd == "filled":
+            filled(a[1:])
+        elif cmd == "connected":
+            if not B.live():
+                sys.exit(f"Nej: {B.name()} har ingen mäklarkoppling.")
+            try:
+                end = B.connected(a[1] if len(a) > 1 else None)
+            except ValueError:
+                sys.exit("Använd: trade.py --bot ID connected [ÅÅÅÅ-MM-DD]")
+            print(f"Kopplingen till {B.live()} gäller till {end}. q.py påminner de sista {B.LIVE_WARN} dagarna.")
         elif cmd == "exit":
             exit_plan(a[1:])
         elif cmd == "note":
@@ -611,5 +843,11 @@ if __name__ == "__main__":
             watch(a[1:])
         elif cmd == "status":
             status()
+        elif cmd == "round":
+            B.start_round(B.current())
+            print(f"Runda för {B.name()} ({B.current()}): trade.py och q.py utan --bot {B.current()} stoppas nu i tre timmar.")
         else:
             sys.exit(f"Okänt kommando: {cmd}. Kör trade.py utan argument för hjälp.")
+        if B.live() and cmd in ("buy", "sell"):
+            print(f"OBS: det här är ett förslag, ingen order. Förbered den hos {B.live()} med mäklarens koppling och ge Erik länken. "
+                  f"Den bokförs först när den står i {B.live()}s transaktioner: trade.py --bot {B.current()} filled ORDER-ID KURS [ANTAL].")

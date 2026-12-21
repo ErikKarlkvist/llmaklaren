@@ -18,7 +18,7 @@ import yfinance as yf
 
 from . import config as C
 
-REG = C.DATA / "instruments.json"
+REG = C.BotPath("instruments.json")     # per bot: samma id kan betyda olika instrument i två portföljer
 NOMINAL = 100.0              # startkurs per certifikat i simuleringen
 DAILY_FEE = 0.0001           # ca 2,5 % per år för certifikat och minis
 CERT_SLIP = 0.002            # spread 0,2 % mot oss
@@ -37,7 +37,7 @@ def load():
 
 
 def save(reg):
-    C.DATA.mkdir(exist_ok=True)
+    REG.parent.mkdir(parents=True, exist_ok=True)
     REG.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
 
 

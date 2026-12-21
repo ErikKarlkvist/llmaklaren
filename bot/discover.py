@@ -21,12 +21,30 @@ MIN_FRAC = 0.06                         # första halvtimmen räknas som en halv
 US_EXCH = ("NMS", "NYQ", "NGM", "NCM")
 
 
+def quote_day_ok(q, mkt, live, now=None) -> bool:
+    """Är screenerns kurs aktuell? Öppen börs: kursen ska vara från idag. Stängd: från senaste handelsdagen.
+    En aktie som inte handlats (stoppad, avnoterad, fel notering hos Yahoo) låg annars kvar med samma rörelse och
+    volym dag efter dag: BLUE.ST 7–11 december 2026. Utan tidsstämpel går det inte att avgöra, och raden behålls."""
+    qt = q.get("regularMarketTime")
+    if not isinstance(qt, (int, float)) or qt <= 0:
+        return True
+    tz = C.MARKETS[mkt]["tz"]
+    today = (now or datetime.now(tz)).astimezone(tz).date()
+    day = datetime.fromtimestamp(qt, tz).date()
+    if live:
+        return day >= today
+    last = today - timedelta(days=1)
+    while not hours.is_trading_day(mkt, last):
+        last -= timedelta(days=1)
+    return day >= last
+
+
 def _rows(quotes, mkt, why, live, bench):
     out = []
     for q in quotes:
         px, avgv = q.get("regularMarketPrice") or 0, q.get("averageDailyVolume3Month") or 0
         turnover = px * avgv
-        if turnover < C.WATCH_MIN_TURNOVER[mkt]:
+        if turnover < C.WATCH_MIN_TURNOVER[mkt] or not quote_day_ok(q, mkt, live):
             continue
         frac = 1.0
         if live:        # Yahoo ligger efter (15 min i Stockholm): räkna andelen av dagen vid kursens klockslag
@@ -83,10 +101,11 @@ def insider_unwatched():
     matched = {r["issuer"] for r in D.match_insider(rows)} if rows else set()
     # nettoköp i SEK per person, utan makulerade poster och programtilldelningar (samma regler som för listans bolag)
     clean = D.insider_clean([{**r, "ticker": r["issuer"]} for r in rows if r["issuer"] not in matched and r.get("currency") == "SEK"], {}, {})
-    big = {}
+    big, people = {}, {}
     for e in D.insider_net_buys(clean):
         if not e["flag"]:
             big[e["ticker"]] = big.get(e["ticker"], 0) + e["value"]
+            people.setdefault(e["ticker"], []).append({"who": D.insider_who(e), "kr": round(e["value"])})
     out = []
     for issuer, val in sorted(big.items(), key=lambda kv: -kv[1])[:6]:
         if val < C.TRIG_INSIDER_KR:
@@ -101,8 +120,13 @@ def insider_unwatched():
             W.check(hit["symbol"])
         except Exception:
             continue        # för illikvid eller okänd, kan ändå inte bevakas
+        try:                # posterna sparas på tickern, så att köpet går att slå upp (q.py ticker, q.py sql)
+            store.put_insider([{**r, "ticker": hit["symbol"]} for r in rows if r["issuer"] == issuer])
+        except Exception:
+            pass
         out.append({"ticker": hit["symbol"], "name": issuer, "market": "SE",
-                    "why": f"insynsköp {val / 1e6:.1f} MSEK senaste 3 dagarna", "insider_kr": round(val)})
+                    "why": f"insynsköp {val / 1e6:.1f} MSEK senaste 3 dagarna", "insider_kr": round(val),
+                    "people": sorted(people.get(issuer, []), key=lambda p: -p["kr"])[:4]})
     return out
 
 
@@ -215,15 +239,22 @@ def headlines(disc: dict, nordic=()) -> int:
     return len(new)
 
 
-def exact_volume(tickers) -> dict:
-    """Volym mot normal volym vid samma klockslag, räknad på 15-minutersstaplar precis som för bevakade aktier
-    (`data.signals`). Screenerns kvot är grövre: den antar jämn handel över dagen och blir för hög efter öppning."""
+def today_bars(tickers) -> dict:
+    """Kandidaternas egna 15-minutersstaplar: {ticker: {"live", "last", "vol_ratio"}}. `live`: aktien har handlats idag.
+    `vol_ratio` är volymen mot normal volym vid samma klockslag, räknad precis som för bevakade aktier (`data.signals`).
+    Screenerns kvot är grövre: den antar jämn handel över dagen och blir för hög efter öppning."""
     from . import data as D
     if not tickers:
         return {}
     bars = D.fetch_bars(tickers)
     live = D.live_tickers(bars)
-    return {s["ticker"]: s["vol_ratio"] for s in D.signals(bars, {}) if s["ticker"] in live and s["vol_ratio"]}
+    ratio = {s["ticker"]: s["vol_ratio"] for s in D.signals(bars, {})}
+    return {t: {"live": t in live, "last": float(df["Close"].iloc[-1]), "vol_ratio": ratio.get(t) if t in live else None}
+            for t, df in bars.items() if len(df)}
+
+
+def exact_volume(tickers) -> dict:
+    return {t: b["vol_ratio"] for t, b in today_bars(tickers).items() if b["vol_ratio"]}
 
 
 def promote(disc: dict) -> list[dict]:
@@ -234,12 +265,17 @@ def promote(disc: dict) -> list[dict]:
             if r.get("live") and r["market"] in disc.get("fresh", []) and r.get("price")
             and abs(r["rel"]) >= C.CAND_REL_MOVE and r["vol_ratio"] >= C.CAND_VOLUME_RATIO]
     try:
-        exact = exact_volume([r["ticker"] for r in rows])
+        own = today_bars([r["ticker"] for r in rows])
     except Exception:
-        exact = {}          # Yahoo svarar inte: screenerns kvot får duga
+        own = {}            # Yahoo svarar inte: screenerns kvot får duga
     out = []
     for r in rows:
-        vol = exact.get(r["ticker"], r["vol_ratio"])
+        b = own.get(r["ticker"])
+        # screenern mot aktiens egna staplar: ingen handel idag, eller en kurs som inte är aktiens (BLUE.ST: 78,50 hos
+        # screenern, 1,15 i staplarna), ger ingen trigger. Utan staplar gäller screenern som förut.
+        if b and (not b["live"] or abs(b["last"] / r["price"] - 1) > C.CAND_PRICE_BAND):
+            continue
+        vol = (b or {}).get("vol_ratio") or r["vol_ratio"]
         if vol < C.CAND_VOLUME_RATIO:
             continue
         why = f"kandidat utanför listan: {r['rel']:+.1%} mot index på {vol:.1f}x volym ({r['name']})"

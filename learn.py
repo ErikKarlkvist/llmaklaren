@@ -18,6 +18,12 @@ import yfinance as yf
 from bot import config as C, store
 
 
+# En händelse vars kurs ligger längre än så från aktiens stängning samma dag är ett datafel och mäts inte.
+# Kandidatsökningen loggade BLUE.ST på 78,50 kr fem dagar i rad (7–11 december 2026) när aktien stod i 1,15:
+# det gav kandidat −12,5 % till stängning (n=39) fast de riktiga händelserna låg nära noll.
+MAX_SAME_DAY = 0.5
+
+
 def first_per_day(events):
     """En händelse per typ, aktie och dag (den första). Samma pressmeddelande kommer ofta från tre källor, och ett
     bolag i hetluften får tiotals rubriker på en dag: utan detta väger några få aktier tyngst i snittet."""
@@ -73,9 +79,14 @@ def main():
         return later[0] if later and hi[:10] == ts[:10] else None
 
     out = defaultdict(lambda: defaultdict(list))
+    bad = []
     for e in events:
         tk, d0, p0 = e["ticker"], date.fromisoformat(e["date"]), float(e["price"])
         b = benches[C.market_of(tk)]
+        ref = close_on(tk, d0)
+        if ref and abs(ref / p0 - 1) > MAX_SAME_DAY:        # händelsens kurs är inte aktiens: mäts inte alls
+            bad.append(f"{tk} {e['date']} {p0:g} mot stängning {ref:g}")
+            continue
         out[e["type"]]["n"].append(1)
         h1 = fwd_intraday(tk, e["ts"], 1)
         if h1:
@@ -97,8 +108,11 @@ def main():
                       "hit": round(sum(x > 0 for x in v) / len(v), 2) if v else None}
         types.append(row)
     types.sort(key=lambda r: -r["n"])
-    res = {"generated": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), "n_events": n_all, "n_measured": len(events), "types": types}
+    res = {"generated": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), "n_events": n_all, "n_measured": len(events) - len(bad),
+           "skipped": bad[-20:], "types": types}
     (C.DATA / "learn.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    if bad:
+        print(f"{len(bad)} händelser med orimlig kurs mäts inte: " + ", ".join(bad[:5]))
     for r in types:
         cells = "  ".join(f"{k}: {r[k]['avg']:+.2%} ({r[k]['n']} st, {r[k]['hit']:.0%} upp)" if r[k]["avg"] is not None else f"{k}: –" for k in ("1h", "eod", "1d", "3d"))
         print(f"{r['type']:14} {r['n']:>4} händelser   {cells}")

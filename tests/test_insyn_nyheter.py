@@ -108,7 +108,7 @@ def test_fem_dagar_mot_index():
 
 def test_mini_far_paritet_och_avvisas_direkt_om_beloppet_inte_racker(latest):
     latest({"TSLA": 420.0}, usd=10.0)                           # 420 USD / 3 * 10 = 1 400 kr med paritet 1
-    trade.mini("long", "TSLA", 3, 1400, "[nyhet] test")
+    trade.mini("long", "TSLA", 3, 1000, "[nyhet] test")        # 10 % på en enskild aktie
     [(iid, spec)] = [(k, v) for k, v in I.load().items() if v["kind"] == "mini"]
     assert spec["parity"] == 10
     assert I.quote(iid, spec, {"TSLA": 420.0}, {"USD": 10.0}) == pytest.approx(140.0)
