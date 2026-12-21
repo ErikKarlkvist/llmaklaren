@@ -703,7 +703,10 @@ def alarm(args):
             held = set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}
             print("\n".join(B.alarm_lines(held)) or f"Inga kurslarm hos {B.live()}.")
         elif args[0] == "add" and len(args) >= 4:
-            r = B.alarm_add(args[1], args[2], args[3])
+            _, pos = L.state()
+            mine = set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}
+            tk = args[1].upper()
+            r = B.alarm_add(tk, args[2], args[3], held=tk in mine or tk + ".ST" in mine)
             note(f"KURSLARM + {r['ticker']} ({r['id']}): {r['text']}")
             print(f"Sparat: kurslarm {r['id']} på {r['ticker']}. q.py påminner dig när det ska bort.")
         elif args[0] == "drop" and len(args) >= 2:

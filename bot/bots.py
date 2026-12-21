@@ -145,11 +145,12 @@ def alarms() -> list:
         return []
 
 
-def alarm_add(ticker: str, alarm_id: str, text: str) -> dict:
+def alarm_add(ticker: str, alarm_id: str, text: str, held: bool = True) -> dict:
+    """`held`: boten äger aktien eller väntar på ett köp när larmet sätts. Annars är det ett larm på ett case hon följer."""
     rows = alarms()
     if any(str(r["id"]) == str(alarm_id) for r in rows):
         raise ValueError(f"larm {alarm_id} står redan i listan")
-    row = {"id": str(alarm_id), "ticker": ticker.upper(), "text": text.strip(), "set": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")}
+    row = {"id": str(alarm_id), "ticker": ticker.upper(), "text": text.strip(), "set": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), "held": bool(held)}
     _alarm_file().write_text(json.dumps(rows + [row], ensure_ascii=False, indent=1), encoding="utf-8")
     return row
 
@@ -167,10 +168,10 @@ def alarm_lines(held: set) -> list[str]:
     """Rader till q.py: larmen som finns, och överst de som ska bort för att boten inte äger aktien längre."""
     out = []
     for r in alarms():
-        gone = r["ticker"] not in held and r["ticker"].removesuffix(".ST") not in {h.removesuffix(".ST") for h in held}
+        gone = r.get("held", True) and r["ticker"] not in held and r["ticker"].removesuffix(".ST") not in {h.removesuffix(".ST") for h in held}
         out.append((f"STÄDA: kurslarm {r['id']} på {r['ticker']} gäller en aktie du inte äger längre. Ta bort det hos {live()} "
                     f"(delete_price_alert) och kör trade.py --bot {current()} alarm drop {r['id']}." if gone else
-                    f"Kurslarm {r['id']} på {r['ticker']} sedan {r['set'][:10]}: {r['text']}"))
+                    f"Kurslarm {r['id']} på {r['ticker']} sedan {r['set'][:10]}{'' if r.get('held', True) else ' (bevakning, äger inte)'}: {r['text']}"))
     return sorted(out, key=lambda s: not s.startswith("STÄDA"))
 
 

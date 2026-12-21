@@ -175,3 +175,21 @@ def test_kurslarm_finns_bara_for_en_bot_med_maklarkoppling():
     with pytest.raises(SystemExit) as e:
         trade.alarm(["add", "BOL.ST", "1", "x"])
     assert "mäklarkoppling" in str(e.value)
+
+
+def test_larm_pa_ett_case_hon_bara_foljer_ska_inte_stadas(offline, capsys):
+    """Ett larm på en aktie hon inte äger är en bevakning, inte ett bortglömt larm."""
+    tick.main(force=True)
+    with B.use("mon"):
+        trade.alarm(["add", "SAAB-B.ST", "9002", "över 760: titta igen"])
+        capsys.readouterr()
+        trade.alarm([])
+        out = capsys.readouterr().out
+        assert "Kurslarm 9002 på SAAB-B.ST" in out and "bevakning" in out and "STÄDA" not in out
+
+
+def test_egna_affarer_utanfor_listan_syns_i_utvarderingen(offline):
+    """Ett öppet innehav utanför bevakningslistan saknade kurs i q.py eval och i Minne-raden."""
+    from bot import review
+    marks, _ = review.current({"signals": [{"ticker": "BOL.ST", "last": 480.0}], "extra": {"FOO.ST": 50.0}, "quotes": {}})
+    assert marks == {"BOL.ST": 480.0, "FOO.ST": 50.0}
