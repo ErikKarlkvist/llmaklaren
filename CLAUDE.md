@@ -70,7 +70,7 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 .venv/bin/python q.py read <id>             # brödtext för en nyhet, max 4 000 tecken (hämtas vid läsningen om ticken inte hann)
 .venv/bin/python q.py journal 10            # senaste dagboksraderna
 .venv/bin/python q.py candidates            # aktier utanför listan som sticker ut, per börs (screener + insyn), med rubriker för de tre främsta
-.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, och avstådda beslut
+.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, avstådda beslut och vad som hände efter varje försäljning
 .venv/bin/python q.py calendar 14           # tunga makrobesked framåt (! = Fed, KPI, jobbrapport, Riksbanken)
 .venv/bin/python q.py options NVDA          # optionsflödet i USA: put/call, volym mot egen median, ovanliga kontrakt
 .venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n
@@ -167,7 +167,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `bot/store.py` | SQLite-lagret: signals, events, news, insider, macro |
 | `bot/rotate.py` | Månadsrotation av dagbok och loggar |
 | `bot/edge.py` | Historiklogg, makro, analytikerändringar, Wikipedia-uppmärksamhet |
-| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index), samma uppdelning per marknad, och hur långt aktien redan gått åt affärens håll när varje köp fylldes |
+| `bot/review.py` | Egna beslut utvärderade (`q.py eval`): affärer mot index under samma tid per verktyg och skäl, avstådda beslut (`trade.py skip`, `data/skips.json`) mot vad som hände sedan, försäljningar mot vad underliggande gjorde de tre handelsdagarna efter (per säljskäl: stopp, vinstskydd, mål, villkor, eget beslut), insatsnivå per skäl (`SIZE_LEVELS` i `bot/config.py`: 7,5, 15, 20 eller 25 % efter hur skälet gått mot index), samma uppdelning per marknad, och hur långt aktien redan gått åt affärens håll när varje köp fylldes |
 | `bot/macrocal.py` | Ekonomisk kalender från Yahoo, två gånger per dag (`data/econ.json`). `trade.py` varnar för hävstång dygnet före ett tungt besked |
 | `bot/sec.py` | SEC EDGAR för USA-bolagen på listan, en gång i timmen (`data/sec.json`): nya 8-K blir triggertypen `sec`, köp på öppna marknaden i Form 4 över `SEC_BUY_MIN_USD` blir `insyn`. `q.py sec TICKER` listar dem och `q.py sec TICKER N` läser pressmeddelandet i en 8-K. Kontaktuppgiften i User-Agent läses från `STOCKBOT_SEC_UA` (GitHub-hemlighet) eller filen `~/.config/stockbot/sec_ua` (utanför repot, aldrig i kod eller data). Utan den görs inga anrop |
 | `bot/reddit.py` | Omnämnanden av USA-bolagen på Reddit, en gång i timmen, från ApeWisdoms öppna API utan nyckel (`data/reddit.json`): senaste dygnet mot dygnet innan. Triggertypen `uppmärksamhet` vid minst 20 omnämnanden och 3x dygnet innan (`REDDIT_*` i `bot/config.py`). Högst 5 sidor per timme, och det sparade används om tjänsten inte svarar |

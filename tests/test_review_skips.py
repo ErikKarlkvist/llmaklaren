@@ -116,6 +116,50 @@ def test_q_visar_avstadda_beslut_och_niva(latest, capsys):
     assert "Avstådda beslut" in out and "missad" in out and "YUBICO" in out
 
 
+# --- efter försäljning ---------------------------------------------------------------------------------
+
+def sell(ticker, price, reason, ts="2026-12-01 10:00"):
+    return {"ts": ts, "ticker": ticker, "side": "SÄLJ", "qty": "1", "price": str(price), "reason": reason}
+
+
+@pytest.mark.parametrize("reason, kind", [
+    ("Stopp: 83.55 under -4% från inköpspris", "stopp"),
+    ("Vinstskydd: 106.06 under 106.44, toppen var +12.5%", "vinstskydd"),
+    ("Mål: +8.1% från inköp, målet var +8%", "mål"),
+    ("Villkor: EQT 284.00 under säljnivån 284.00", "villkor"),
+    ("Skälet [styrka] gäller inte längre: Barclays säljrek", "eget beslut"),
+    ("", "eget beslut"),
+])
+def test_saljskal_ur_texten(reason, kind):
+    assert review.sale_class(reason) == kind
+
+
+def test_salt_aktie_som_fortsatte_upp_var_for_tidigt():
+    [r] = review.after_sales([sell("EQT.ST", 100, "Villkor: under säljnivån")], {}, {"EQT.ST": closes(100, 104, 108, 112)}, EQ, None)
+    assert r["edge"] == pytest.approx(0.10) and r["verdict"] == "för tidigt" and r["why"] == "villkor"
+
+
+def test_salt_derivat_mats_pa_underliggande_och_bear_at_andra_hallet():
+    reg = {"BULL-META-X2-1": {"kind": "cert", "direction": "bull", "underlying": "META", "lev": 2},
+           "BEAR-ORCL-X2-1": {"kind": "cert", "direction": "bear", "underlying": "ORCL", "lev": 2}}
+    c = {"META": closes(600, 610, 620, 630), "ORCL": closes(100, 103, 106, 110)}     # S&P −5 % till 4/12
+    at = {"META": 600.0, "ORCL": 100.0}
+    bull, bear = review.after_sales([sell("BULL-META-X2-1", 106, "Vinstskydd: …"), sell("BEAR-ORCL-X2-1", 105, "Mål: +15%")],
+                                    reg, c, EQ, lambda tk, ts: at[tk])
+    assert bull["ticker"] == "META" and bull["edge"] == pytest.approx(0.10) and bull["verdict"] == "för tidigt"
+    assert bear["ticker"] == "ORCL" and bear["edge"] == pytest.approx(-0.15) and bear["verdict"] == "rätt att sälja"
+    s = review.skip_summary([bull, bear])
+    assert (s["total"]["missed"], s["total"]["right"]) == (1, 1)
+
+
+def test_kurs_vid_saljet_ur_tickarna():
+    rows = {"META": [("2026-12-01 15:45", 600.0), ("2026-12-01 16:00", 605.0), ("2026-12-01 16:15", 610.0)]}
+    assert review.price_at(rows, "META", "2026-12-01 16:05") == 605.0
+    assert review.price_at(rows, "META", "2026-12-01 15:30") == 600.0      # före första ticken: den första
+    assert review.price_at(rows, "NVDA", "2026-12-01 16:05") is None
+    assert review.closes_from(rows) == {"META": {"2026-12-01": 610.0}}
+
+
 # --- per marknad, och hur sent köpet kom ---------------------------------------------------------------
 
 def _pos(ticker, market, alpha, kind="aktie", why="relativ styrka", opened="2026-12-15 16:00", d=1, und=None):
