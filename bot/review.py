@@ -304,6 +304,7 @@ def skip_summary(rows):
 def current(latest: dict):
     """Senaste kurser ur latest.json: aktier ur signalerna, derivat ur tickens prissättning."""
     marks = {s["ticker"]: s["last"] for s in latest.get("signals", [])}
+    marks.update(latest.get("extra") or {})        # innehav utanför bevakningslistan
     marks.update(latest.get("quotes", {}))
     return marks, latest.get("fx", {})
 

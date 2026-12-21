@@ -77,19 +77,25 @@ def test_varken_fritz_eller_termy_har_automatisk_stopp_men_ett_eget_galler(offli
         assert EX.stop_level({}, pos["BOL.ST"]) is None
 
 
-def test_tessa_har_stopp_pa_tio_procent(offline):
+def test_tessa_har_inget_stopp_som_vi_satt_at_henne(offline):
+    """Stoppet på 10 % var vår regel. Nu sätter hon det själv per post om hon vill (2026-12-21, med Erik)."""
     offline["BOL.ST"] = 480.0
     with B.use("tes"):
         L.add_order("BOL.ST", "KÖP", 5, "[övrigt] test")
     tick.main(force=True)
-    offline["BOL.ST"] = 480.0 * 0.93                                # −7 %: Termy hade sålt, Tessa inte
+    offline["BOL.ST"] = 480.0 * 0.85
     tick.main(force=True)
     with B.use("tes"):
         assert not any(o["side"] == "SÄLJ" for o in L.orders())
-    offline["BOL.ST"] = 480.0 * 0.89
+        trade.exit_plan(["BOL", "--stopp", "10"])                   # hennes eget val gäller
     tick.main(force=True)
     with B.use("tes"):
-        assert any(o["reason"].startswith("Stopp") and "10%" in o["reason"] for o in L.orders())
+        assert any(o["reason"].startswith("Stopp") for o in L.orders())
+
+
+def test_tessas_gamla_poster_behaller_stoppet_de_oppnades_med():
+    assert B.rule("stop", "tes", opened="2026-12-18 17:50") == 0.10
+    assert B.rule("stop", "tes", opened="2026-12-21 17:50") is None
 
 
 def test_indexboten_koper_bada_fonderna_en_gang(offline):
@@ -384,16 +390,24 @@ def test_andra_botar_kan_handla_utanfor_bevakningslistan(offline):
         _, pos = L.state()
         assert pos["FOO.ST"]["qty"] == 10
     latest = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))
-    assert "FOO.ST" not in {s["ticker"] for s in latest["signals"]}   # inga signaler eller triggers åt Termy
+    assert "FOO.ST" not in {s["ticker"] for s in latest["signals"]}   # inga signaler eller triggers utan bevakning
     _, tpos = L.state()
     assert "FOO.ST" not in tpos
 
 
-def test_termy_handlar_bara_det_som_star_pa_listan(offline):
+def test_termy_far_ocksa_handla_utanfor_listan(offline):
+    """Termy fick bara handla det som stod på listan. Den spärren var vår och är borta (2026-12-21, med Erik)."""
+    offline["FOO.ST"] = 50.0
     tick.main(force=True)
-    with pytest.raises(SystemExit) as e:
-        trade.buy("FOO.ST", 1, "[övrigt] x")
-    assert "bevakningslistan" in str(e.value)
+    trade._OUTSIDE.clear()
+    trade.buy("FOO.ST", 10, "[övrigt] utanför listan")
+    tick.main(force=True)                                           # ticken hämtar kursen åt honom också, och fyller
+    _, pos = L.state()
+    assert pos["FOO.ST"]["qty"] == 10
+    tick.main(force=True)
+    report.main()
+    d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
+    assert [p["ticker"] for p in d["positions"]] == ["FOO.ST"] and d["equity"] > 9900    # och värderas i panelen
 
 
 def test_andra_botar_far_ett_tydligt_nej_pa_en_okand_borsbeteckning(offline):

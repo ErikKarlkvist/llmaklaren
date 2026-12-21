@@ -67,7 +67,7 @@ def latest():
     for m, v in d.get("markets", {}).items():
         if v.get("bench"):
             prices[C.MARKETS[m]["benchmark"]] = v["bench"]
-    prices.update(d.get("extra") or {})          # de andra botarnas innehav utanför bevakningslistan
+    prices.update(d.get("extra") or {})          # botarnas innehav utanför bevakningslistan
     prices.update(_OUTSIDE)                      # kurser som den här körningen hämtat utanför listan (outside)
     fx = d.get("fx", {})
     reg = I.load()
@@ -84,9 +84,9 @@ OUTSIDE_RE = re.compile(r"^[A-Z0-9][A-Z0-9-]{0,15}(\.ST)?$")     # Stockholm (.S
 
 
 def outside(tk):
-    """Andra botar än Termy får handla aktier utanför bevakningslistan, som är Termys. Kursen hämtas från Yahoo nu,
-    och ticken hämtar sedan kurser för allt de äger eller väntar på (tick.other_tickers). Ger kursen, eller None."""
-    if B.current() == "main" or not OUTSIDE_RE.match(tk):
+    """Varje bot får handla aktier utanför bevakningslistan. Kursen hämtas från Yahoo nu, och ticken hämtar sedan
+    kurser för allt botarna äger eller väntar på (tick.other_tickers). Ger kursen, eller None."""
+    if not OUTSIDE_RE.match(tk):
         return None
     if tk not in _OUTSIDE:
         try:
@@ -100,8 +100,6 @@ def outside(tk):
 
 
 def not_listed(tk):
-    if B.current() == "main":
-        return f"Nej: {tk} finns inte i bevakningslistan"
     return f"Nej: Yahoo har ingen kurs för {tk}. Svenska aktier skrivs med .ST (t.ex. EVO.ST), amerikanska utan ändelse (t.ex. COST)"
 
 
@@ -116,7 +114,7 @@ def resolve_underlying(u):
         return u + ".ST"
     if outside(u) is not None:                    # andra botar: även utanför listan, skrivet exakt som hos Yahoo
         return u
-    sys.exit(f"Nej: okänd underliggande {u}" + ("" if B.current() == "main" else ". " + not_listed(u)[4:]))
+    sys.exit(f"Nej: okänd underliggande {u}. " + not_listed(u)[4:])
 
 
 def order_cost(o, prices, fx, reg=None):
@@ -191,7 +189,7 @@ def after_order(kind, reason, und):
 
 def common_checks(tk, cash, pos, eq, pending_cost, cost):
     if buys_this_week() >= C.MAX_BUYS_PER_WEEK:
-        warn(f"{buys_this_week() + 1} köp den här veckan (riktmärke {C.MAX_BUYS_PER_WEEK}). Varje rundtur kostar 0,6–1,1 % i avgifter.")
+        warn(f"{buys_this_week() + 1} köp den här veckan. Varje rundtur kostar 0,6–1,1 % i avgifter.")
     if cost + pending_cost > cash:
         sys.exit(f"Nej: kassa {cash:.2f} räcker inte (väntande köp {pending_cost:.0f} kr)")
 
@@ -238,12 +236,12 @@ def deriv_checks(iid, amount, est_cost, prices, fx, cash, pos):
     spec = I.get(iid)
     cap, what = deriv_cap(spec)
     if already + est_cost > eq * cap:
-        warn(f"{already + est_cost:.0f} kr är {(already + est_cost) / eq:.0%} av portföljen i en derivatposition {what} (riktmärke {cap:.0%})."
+        warn(f"{already + est_cost:.0f} kr är {(already + est_cost) / eq:.0%} av portföljen i en derivatposition {what}."
              + (" En enskild aktie kan gapa förbi stoppen: TSLA-minin på 15 % kostade 462 kr när Tesla öppnade −11 % 2026-12-07."
                 if what.endswith("aktie") else ""))
     total = deriv_exposure(pos, prices, fx) + est_cost
     if total > eq * C.MAX_DERIV_TOTAL:
-        warn(f"derivat totalt blir {total / eq:.0%} av portföljen (riktmärke {C.MAX_DERIV_TOTAL:.0%}). Hävstången slår åt båda hållen samtidigt en dålig dag.")
+        warn(f"derivat totalt blir {total / eq:.0%} av portföljen. Hävstången slår åt båda hållen samtidigt en dålig dag.")
     unit = I.quote(iid, spec, prices, fx) if amount else None
     if unit and float(amount) < unit * (1 + I.slippage(spec)):
         sys.exit(f"Nej: {float(amount):.0f} kr räcker inte till en enhet (ca {unit * (1 + I.slippage(spec)):.0f} kr per enhet)")
@@ -694,6 +692,33 @@ def cancel(oid):
     sys.exit("Hittade ingen väntande order med det id:t")
 
 
+def alarm(args):
+    """Botens minne av kurslarm hos mäklaren: `alarm`, `alarm add TICKER LARM-ID "nivå och varför"`, `alarm drop LARM-ID`.
+    Larmet självt sätts och tas bort med mäklarens koppling. Det här håller reda på vilka som finns och varför."""
+    if not B.live():
+        sys.exit(f"Nej: {B.name()} har ingen mäklarkoppling, och därmed inga kurslarm.")
+    try:
+        if not args:
+            _, pos = L.state()
+            held = set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}
+            print("\n".join(B.alarm_lines(held)) or f"Inga kurslarm hos {B.live()}.")
+        elif args[0] == "add" and len(args) >= 4:
+            _, pos = L.state()
+            mine = set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}
+            tk = args[1].upper()
+            r = B.alarm_add(tk, args[2], args[3], held=tk in mine or tk + ".ST" in mine)
+            note(f"KURSLARM + {r['ticker']} ({r['id']}): {r['text']}")
+            print(f"Sparat: kurslarm {r['id']} på {r['ticker']}. q.py påminner dig när det ska bort.")
+        elif args[0] == "drop" and len(args) >= 2:
+            r = B.alarm_drop(args[1])
+            note(f"KURSLARM − {r['ticker']} ({r['id']})")
+            print(f"Struket ur listan: kurslarm {r['id']} på {r['ticker']}. Det ska också vara borttaget hos {B.live()}.")
+        else:
+            sys.exit('Använd: trade.py --bot ID alarm | alarm add TICKER LARM-ID "nivå och varför" | alarm drop LARM-ID')
+    except ValueError as ex:
+        sys.exit(f"Nej: {ex}")
+
+
 def filled(args):
     """Bokför ett verkligt avslut hos mäklaren: `filled ORDER-ID KURS [ANTAL] [--courtage KR]`. Bara för en bot med
     riktigt konto, och bara det som faktiskt står i mäklarens transaktioner."""
@@ -767,7 +792,7 @@ def status():
         if o["status"] == "väntar":
             print(f"  väntar {o['id']} {o['side']} {o['qty']} {o['ticker']}"
                   + (f" · villkor: {CO.describe(conds[o['id']])}" if o["id"] in conds else ""))
-    print(f"Köp denna vecka: {buys_this_week()}/{C.MAX_BUYS_PER_WEEK}")
+    print(f"Köp denna vecka: {buys_this_week()}")
 
 
 ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit", "filled")
@@ -786,8 +811,9 @@ if __name__ == "__main__":
     if cmd in ORDER_CMDS and B.current() in B.RULE_BOTS:
         sys.exit(f"Nej: {B.name()} är en regelbot och handlar bara själv i ticken (bot/rulebots.py).")
     if B.live() and cmd in ("cert", "mini", "option"):
-        sys.exit(f"Nej: {B.name()} handlar på ett riktigt konto hos {B.live()} och bara aktier och börshandlade fonder (buy, sell).")
-    if B.live() and cond:
+        sys.exit(f"Nej: {B.name()} handlar på ett riktigt konto hos {B.live()} och än så länge bara aktier och börshandlade fonder (buy, sell): "
+                 f"verktyget kan inte bokföra ett verkligt certifikat, en mini eller en option än. Skriv det i önskelistan om du vill ha dem.")
+    if B.live() and cond:                          # ingen regel utan en gräns i verktyget: ticken kan inte be Erik om godkännande
         sys.exit(f"Nej: villkorade köp går inte hos {B.live()}, där varje order godkänns för hand. Lägg förslaget när villkoret är uppfyllt.")
     # order får inte läggas mitt i en tick som fyller och skriver om orders.csv
     with lock.held() if cmd in ORDER_CMDS else nullcontext():
@@ -814,6 +840,8 @@ if __name__ == "__main__":
             except ValueError:
                 sys.exit("Använd: trade.py --bot ID connected [ÅÅÅÅ-MM-DD]")
             print(f"Kopplingen till {B.live()} gäller till {end}. q.py påminner de sista {B.LIVE_WARN} dagarna.")
+        elif cmd == "alarm":
+            alarm(a[1:])
         elif cmd == "exit":
             exit_plan(a[1:])
         elif cmd == "note":

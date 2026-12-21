@@ -17,7 +17,7 @@ I dagboken (`trade.py --bot tes note`), före ordern:
 
 ## Sälj
 - När tesen brister (punkt 2), eller när horisonten passerats utan att tesen spelat ut.
-- Stopp 10 % från inköp (automatiskt), för det jag inte förutsåg. Inget automatiskt vinstskydd: en vinnare får löpa så länge tesen håller.
+- Stopp sätter jag själv per post med `trade.py exit --stopp` (inget går automatiskt sedan 2026-12-21), för det jag inte förutsåg. Inget automatiskt vinstskydd: en vinnare får löpa så länge tesen håller.
 - Inte för att kursen svajar en dag.
 
 ## Vad jag inte gör

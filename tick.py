@@ -106,9 +106,10 @@ def book(prices, live, fx, open_mkts, tag="", stats=None):
 
 
 def other_tickers() -> set:
-    """Det som de andra botarna äger eller väntar på (för derivat: underliggande), och regelbotarnas fonder."""
+    """Det som botarna äger eller väntar på (för derivat: underliggande), och regelbotarnas fonder. Det som står
+    utanför bevakningslistan behöver kurser till bokföringen."""
     out = set(RB.EXTRA)
-    for b in B.ORDER[1:]:
+    for b in B.ORDER:
         try:
             with B.use(b):
                 _, pos = L.state()

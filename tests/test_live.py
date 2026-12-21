@@ -143,3 +143,53 @@ def test_kopplingen_galler_90_dagar_och_q_paminner_i_tid(offline, capsys):
         tick.main(force=True)
         q.brief()
         assert "opplingen till Montrose" in capsys.readouterr().out
+
+
+def test_monty_minns_sina_kurslarm_och_paminns_om_att_ta_bort_dem(offline, capsys):
+    """Ett kurslarm hos Montrose ligger kvar tills någon tar bort det. Boten ska själv städa när posten är såld."""
+    import q
+    offline["BOL.ST"] = 480.0
+    tick.main(force=True)
+    with B.use("mon"):
+        o = trade.buy("BOL.ST", 2, "[rapport] test · gäller upp till 482")
+        trade.alarm(["add", "BOL.ST", "9001", "under 455: tesen bruten"])
+        L.fill_real(o["id"] if isinstance(o, dict) else L.orders()[-1]["id"], 480.0, {}, None, 1.5)
+        capsys.readouterr()
+        q.brief()
+        out = capsys.readouterr().out
+        assert "Kurslarm 9001 på BOL.ST" in out and "STÄDA" not in out
+        trade.sell("BOL.ST", "all", "test · gäller ned till 470")
+        L.fill_real(L.orders()[-1]["id"], 475.0, {}, None, 1.5)
+        q.brief()
+        out = capsys.readouterr().out
+        assert "STÄDA: kurslarm 9001 på BOL.ST" in out and "alarm drop 9001" in out
+        trade.alarm(["drop", "9001"])
+        capsys.readouterr()
+        q.brief()
+        out = capsys.readouterr().out
+        assert "Kurslarm 9001" not in out and "STÄDA" not in out
+        assert "KURSLARM − BOL.ST" in (C.bot_dir() / "journal.md").read_text(encoding="utf-8")
+
+
+def test_kurslarm_finns_bara_for_en_bot_med_maklarkoppling():
+    with pytest.raises(SystemExit) as e:
+        trade.alarm(["add", "BOL.ST", "1", "x"])
+    assert "mäklarkoppling" in str(e.value)
+
+
+def test_larm_pa_ett_case_hon_bara_foljer_ska_inte_stadas(offline, capsys):
+    """Ett larm på en aktie hon inte äger är en bevakning, inte ett bortglömt larm."""
+    tick.main(force=True)
+    with B.use("mon"):
+        trade.alarm(["add", "SAAB-B.ST", "9002", "över 760: titta igen"])
+        capsys.readouterr()
+        trade.alarm([])
+        out = capsys.readouterr().out
+        assert "Kurslarm 9002 på SAAB-B.ST" in out and "bevakning" in out and "STÄDA" not in out
+
+
+def test_egna_affarer_utanfor_listan_syns_i_utvarderingen(offline):
+    """Ett öppet innehav utanför bevakningslistan saknade kurs i q.py eval och i Minne-raden."""
+    from bot import review
+    marks, _ = review.current({"signals": [{"ticker": "BOL.ST", "last": 480.0}], "extra": {"FOO.ST": 50.0}, "quotes": {}})
+    assert marks == {"BOL.ST": 480.0, "FOO.ST": 50.0}
