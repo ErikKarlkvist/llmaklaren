@@ -128,6 +128,9 @@ def bot_prices(latest):
     return prices, fx
 
 
+TITLE_PUBLIC, TITLE_LIVE = "Papertrading LLMäklaren", "LLMäklaren Skarp"      # artefakternas namn: den publika och den privata
+
+
 def own(latest):
     """Det som hör till den bot som gäller: portfölj, affärer, graf, dagbok, strategi, repliker, tips och tankar."""
     prices, fx = bot_prices(latest)
@@ -234,6 +237,11 @@ def main():
     # publiceras till den privata panelen. data.json och panel.json innehåller bara papperportföljerna.
     full = out
     (C.DASHBOARD / "data-live.json").write_text(json.dumps(full, ensure_ascii=False, indent=1), encoding="utf-8")
+    # Artefaktens namn följer sidans <title>. Den privata panelen får därför en egen kopia av sidan med eget namn.
+    page = C.ROOT / "dashboard" / "index.html"
+    if page.exists():
+        (C.DASHBOARD / "index-live.html").write_text(
+            page.read_text(encoding="utf-8").replace(f"<title>{TITLE_PUBLIC}</title>", f"<title>{TITLE_LIVE}</title>", 1), encoding="utf-8")
     out = {**full, "bots": [b for b in full["bots"] if not B.live(b["id"])],
            "views": {b: v for b, v in views.items() if not B.live(b)}}
     (C.DASHBOARD / "data.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")

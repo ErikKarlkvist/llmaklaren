@@ -77,6 +77,15 @@ def test_forslag_fore_oppning_vantar_pa_erik(offline, monkeypatch, capsys):
         assert row["status"] == "väntar" and not L.trades()
 
 
+def test_den_privata_panelen_far_en_egen_sida_med_eget_namn(offline):
+    """Artefaktens namn följer sidans <title>: den publika och den privata ska inte skriva över varandras namn."""
+    tick.main(force=True)
+    report.main()
+    assert f"<title>{report.TITLE_PUBLIC}</title>" in (C.ROOT / "dashboard/index.html").read_text(encoding="utf-8")
+    live = (C.DASHBOARD / "index-live.html").read_text(encoding="utf-8")
+    assert f"<title>{report.TITLE_LIVE}</title>" in live and report.TITLE_PUBLIC not in live.split("</title>")[0]
+
+
 def test_montroses_courtage_har_golv_och_tak_och_lagre_vaxling():
     with B.use("mon"):
         assert L.costs("SE", 100.0, 1.0) == (1.0, 0.0)                 # golv 1 kr

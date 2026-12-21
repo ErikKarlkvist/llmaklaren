@@ -8,6 +8,7 @@ __pycache__/
 data/
 dashboard/data.json
 dashboard/data-live.json
+dashboard/index-live.html
 
 # Lokala inställningar för Claude Code
 .claude/settings.local.json

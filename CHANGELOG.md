@@ -5,6 +5,7 @@
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
 ## 2026-12-21
+- **Montys rundor uppdaterar den privata panelen själva, och artefakterna får var sitt namn** (`docs/molnrunda-mon.md`, `report.py`, `dashboard/index.html`). Hennes tankar och förslag syntes först efter Termys nästa runda. Den publika heter nu "Papertrading LLMäklaren" (sidans `<title>`), och `report.py` skriver `dashboard/index-live.html`, samma sida med namnet "LLMäklaren Skarp", som är den fil som publiceras till den privata. Förut skrev varje runda över den privata panelens namn.
 - **Monty får en morgonrunda 08:50, före öppning** (`docs/molnrunda-mon.md`, `bot/hours.py`, `bot/bots.py`, bestämt av Erik). Första rundan gick 10:15, och eftersom Erik godkänner varje order själv blev ett förslag ofta en affär vid lunch. `hours.round_mode()` ger rundan läget `morgon` när ingen börs är öppen men Stockholm öppnar samma dag. Då läser hon nattens och morgonens nyheter, lägger förslag bara på nya skäl med kursgräns från gårdagens stängning (aldrig i öppningen) och skriver annars upp vad 10:15-rundan ska titta på.
 - **Frågeläget hittar Claude också i molnet** (`bot/config.py`, PR 2). `find_claude()` väljer `STOCKBOT_CLAUDE_BIN`, sedan `claude` i PATH och sist sökvägen på Eriks Mac, så att `trade.py ask` kan väcka boten i en molnsession. Rundornas `tick.py --force` och GitHub Actions (`STOCKBOT_NO_WAKE`) startar fortfarande inga extra rundor.
 
