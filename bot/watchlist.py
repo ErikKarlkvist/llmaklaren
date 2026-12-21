@@ -1,5 +1,6 @@
-"""Bevakningslistan som boten själv bygger vidare på. Startlistan står i config (SEED_SE, SEED_US).
-Ändringar görs bara via `trade.py watch add|drop` och sparas i data/watchlist.json."""
+"""Bevakningslistan som botarna själva bygger vidare på. Startlistan står i config (SEED_SE, SEED_US).
+Ändringar görs bara via `trade.py watch add|drop` och sparas i data/watchlist.json. Listan är gemensam: varje
+LLM-bot får lägga till, och `by` säger vem som gjorde det (utan `by`: Termy, som var ensam om listan förut)."""
 import json
 from datetime import datetime
 
@@ -27,9 +28,10 @@ def current() -> set[str]:
     return (set(C.SEED_SE) | set(C.SEED_US) | set(d["added"])) - set(d["removed"])
 
 
-def changes_today(d) -> int:
+def changes_today(d, by: str | None = None) -> int:
+    """Dagens ändringar. Med `by`: den botens egna plus de automatiska, så att en bot inte äter upp en annans kvot."""
     today = datetime.now(C.TZ).date().isoformat()
-    return sum(1 for e in d["log"] if e["ts"][:10] == today)
+    return sum(1 for e in d["log"] if e["ts"][:10] == today and (by is None or e.get("auto") or e.get("by", "main") == by))
 
 
 def auto_today(d) -> int:
@@ -67,7 +69,7 @@ def check(t: str) -> dict:
     return {"market": mkt, "turnover": round(turnover), "last": float(hist["Close"].iloc[-1])}
 
 
-def add(t: str, words: list[str], reason: str, auto: bool = False) -> str:
+def add(t: str, words: list[str], reason: str, auto: bool = False, by: str = "main") -> str:
     """`auto`: tillagd på prov av kandidatsökningen (bot/discover.py), inte av en beslutsrunda."""
     t = normalize(t)
     d = load()
@@ -76,8 +78,9 @@ def add(t: str, words: list[str], reason: str, auto: bool = False) -> str:
         raise ValueError(f"{t} bevakas redan")
     if len(cur) >= C.WATCH_MAX:
         raise ValueError(f"listan är full ({C.WATCH_MAX}). Ta bort något först med `trade.py watch drop`")
-    if changes_today(d) >= C.WATCH_MAX_CHANGES_PER_DAY:
+    if changes_today(d, by) >= C.WATCH_MAX_CHANGES_PER_DAY:
         raise ValueError(f"redan {C.WATCH_MAX_CHANGES_PER_DAY} ändringar idag")
+    who = {} if auto else {"by": by}
     words = [w.strip().lower() for w in words if w.strip()]
     if not words or any(len(w) < 3 for w in words):
         raise ValueError("ange sökord för nyhetsmatchning, minst 3 tecken var (t.ex. \"volvo cars,volvo car\")")
@@ -86,27 +89,31 @@ def add(t: str, words: list[str], reason: str, auto: bool = False) -> str:
     if t in d["removed"]:
         d["removed"].pop(t)
     if t not in C.SEED_SE and t not in C.SEED_US:
-        d["added"][t] = {"words": words, "added": now, "reason": reason, "turnover": info["turnover"], **({"auto": True} if auto else {})}
-    d["log"].append({"ts": now, "op": "add", "ticker": t, "reason": reason, **({"auto": True} if auto else {})})
+        d["added"][t] = {"words": words, "added": now, "reason": reason, "turnover": info["turnover"], **({"auto": True} if auto else {}), **who}
+    d["log"].append({"ts": now, "op": "add", "ticker": t, "reason": reason, **({"auto": True} if auto else {}), **who})
     _save(d)
     cur_ = C.MARKETS[info["market"]]["currency"]
     return f"{t} ({C.MARKETS[info['market']]['name']}, {info['turnover'] / 1e6:.0f} M {cur_}/dag)"
 
 
-def drop(t: str, reason: str, held: set[str]) -> str:
+def drop(t: str, reason: str, held: set[str], by: str = "main") -> str:
+    """`held`: det som någon bot äger eller väntar på. En annan bots tillägg tas bara bort av den boten."""
     t = normalize(t)
     d = load()
     if t not in current():
         raise ValueError(f"{t} bevakas inte")
     if t in held:
-        raise ValueError(f"{t} ägs eller har en väntande order eller ett derivat. Sälj först")
-    if changes_today(d) >= C.WATCH_MAX_CHANGES_PER_DAY:
+        raise ValueError(f"{t} ägs eller har en väntande order eller ett derivat. Den kan inte tas bort nu")
+    a = d["added"].get(t)
+    if a and not a.get("auto") and a.get("by", "main") != by:
+        raise ValueError(f"{t} är tillagd av en annan förvaltare och tas bara bort av den")
+    if changes_today(d, by) >= C.WATCH_MAX_CHANGES_PER_DAY:
         raise ValueError(f"redan {C.WATCH_MAX_CHANGES_PER_DAY} ändringar idag")
     now = datetime.now(C.TZ).replace(microsecond=0).isoformat()
     if t in d["added"]:
         d["added"].pop(t)
     else:
         d["removed"][t] = {"date": now, "reason": reason}
-    d["log"].append({"ts": now, "op": "drop", "ticker": t, "reason": reason})
+    d["log"].append({"ts": now, "op": "drop", "ticker": t, "reason": reason, "by": by})
     _save(d)
     return t

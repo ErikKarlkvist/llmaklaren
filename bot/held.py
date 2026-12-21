@@ -33,6 +33,21 @@ def by_bot(log=None) -> dict:
     return out
 
 
+def anywhere() -> set:
+    """Allt som någon bot äger eller väntar på, som instrument och som underliggande. Sådant får ingen sluta bevaka."""
+    out = set()
+    for b in B.ORDER:
+        try:
+            with B.use(b):
+                _, pos = L.state()
+                reg = I.load()
+                for t in set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"}:
+                    out |= {t, reg[t]["underlying"]} if t in reg else {t}
+        except Exception:
+            continue
+    return out
+
+
 def tag(triggers: list, held: dict) -> list:
     """Märker varje innehavstrigger med vilka botar som äger aktien (`held_by`)."""
     for t in triggers:

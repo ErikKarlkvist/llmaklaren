@@ -52,7 +52,7 @@ from urllib.parse import urlsplit
 
 from contextlib import nullcontext
 
-from bot import bots as B, conds as CO, config as C, data as D, exits as EX, hours, instruments as I, ledger as L, lock, review, rotate, store, watchlist as W
+from bot import bots as B, conds as CO, config as C, data as D, exits as EX, hours, instruments as I, held as H, ledger as L, lock, review, rotate, store, watchlist as W
 
 JOURNAL = C.BotPath("journal.md")
 
@@ -718,18 +718,17 @@ def filled(args):
 
 
 def watch(args):
-    if args and B.current() != "main":
-        sys.exit("Nej: bevakningslistan är gemensam grunddata och ändras bara av Termy. Du kan ändå handla aktier utanför den "
-                 "(svenska med .ST, amerikanska utan ändelse), men de får inga signaler, nyheter eller triggers.")
+    me = B.current()                               # listan är gemensam: varje LLM-bot får lägga till, och ta bort sitt eget
     if not args:
         d = W.load()
         cur = W.current()
         se = sorted(t for t in cur if C.market_of(t) == "SE")
         us = sorted(t for t in cur if C.market_of(t) == "US")
         print(f"Bevakar {len(cur)} av max {C.WATCH_MAX} ({len(se)} Stockholm, {len(us)} USA). "
-              f"Ändringar idag {W.changes_today(d)}/{C.WATCH_MAX_CHANGES_PER_DAY}.")
-        for t, v in d["added"].items():
-            print(f"  + {t} sedan {v['added'][:10]}: {v['reason'][:90]}")
+              f"Dina ändringar idag {W.changes_today(d, B.current())}/{C.WATCH_MAX_CHANGES_PER_DAY}.")
+        for t, v in d["added"].items():           # skälet bara för det egna och det automatiska
+            mine = v.get("auto") or v.get("by", "main") == me
+            print(f"  + {t} sedan {v['added'][:10]}" + (f": {v['reason'][:90]}" if mine else ""))
         for t, v in d["removed"].items():
             print(f"  - {t} (startlistan) borttagen {v['date'][:10]}: {v['reason'][:80]}")
         print("Stockholm: " + " ".join(x.removesuffix(".ST") for x in se))
@@ -738,19 +737,11 @@ def watch(args):
     op = args[0]
     try:
         if op == "add" and len(args) >= 4:
-            r = W.add(args[1], args[2].split(","), args[3])
+            r = W.add(args[1], args[2].split(","), args[3], by=me)
             note(f"BEVAKNING + {r}: {args[3]}")
             print(f"Bevakar nu {r}. Kurser, nyheter och insyn kommer från nästa tick.")
         elif op == "drop" and len(args) >= 3:
-            _, pos = L.state()
-            reg = I.load()
-            held = set(pos) | {reg[i]["underlying"] for i in pos if i in reg}
-            for o in L.orders():
-                if o["status"] == "väntar":
-                    held.add(o["ticker"])
-                    if o["ticker"] in reg:
-                        held.add(reg[o["ticker"]]["underlying"])
-            t = W.drop(args[1], args[2], held)
+            t = W.drop(args[1], args[2], H.anywhere(), by=me)
             note(f"BEVAKNING − {t}: {args[2]}")
             print(f"Slutar bevaka {t}.")
         else:

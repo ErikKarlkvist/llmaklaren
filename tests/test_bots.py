@@ -169,11 +169,44 @@ def test_samma_instrument_id_i_tva_botar_blandas_inte_ihop(offline, latest):
     assert main_ids and fri_ids and all(I.load()[i]["direction"] == "BULL" for i in main_ids)
 
 
-def test_bara_termy_andrar_bevakningslistan():
+def test_varje_llm_bot_far_bevaka_egna_aktier(offline, monkeypatch, capsys):
+    """Listan var bara Termys: de andra fick inga signaler, nyheter eller triggers för det de själva ville följa."""
+    from bot import watchlist as W
+    monkeypatch.setattr(W, "check", lambda t: {"market": C.market_of(t), "turnover": 100e6, "last": 10.0})
+    with B.use("mon"):
+        trade.watch(["add", "SNDK", "sandisk", "vill följa caset"])
+        assert "BEVAKNING + SNDK" in (C.bot_dir() / "journal.md").read_text(encoding="utf-8")
+    assert "SNDK" in W.current() and W.load()["added"]["SNDK"]["by"] == "mon"
+    with pytest.raises(SystemExit) as e:                            # Termy tar inte bort en annans tillägg
+        trade.watch(["drop", "SNDK", "test"])
+    assert "annan förvaltare" in str(e.value)
+    capsys.readouterr()
+    trade.watch([])
+    out = capsys.readouterr().out
+    assert "+ SNDK sedan" in out and "vill följa caset" not in out   # och ser inte hennes skäl
+    with B.use("mon"):
+        trade.watch(["drop", "SNDK", "caset föll"])
+    assert "SNDK" not in W.current()
+
+
+def test_ingen_slutar_bevaka_det_en_annan_bot_ager(offline, monkeypatch):
+    offline["BOL.ST"] = 480.0
     with B.use("fri"):
-        with pytest.raises(SystemExit) as e:
-            trade.watch(["add", "FOO.ST", "foo", "test"])
-        assert "Termy" in str(e.value)
+        L.add_order("BOL.ST", "KÖP", 2, "[övrigt] test")
+    tick.main(force=True)
+    with pytest.raises(SystemExit) as e:
+        trade.watch(["drop", "BOL", "test"])
+    assert "kan inte tas bort nu" in str(e.value)
+
+
+def test_kvoten_for_andringar_ar_per_bot(monkeypatch):
+    from bot import watchlist as W
+    monkeypatch.setattr(W, "check", lambda t: {"market": C.market_of(t), "turnover": 100e6, "last": 10.0})
+    for i in range(C.WATCH_MAX_CHANGES_PER_DAY):
+        W.add(f"AA{i}X", ["test"], "test", by="fri")
+    with pytest.raises(ValueError):
+        W.add("ZZZX", ["test"], "test", by="fri")
+    W.add("ZZZX", ["test"], "test", by="mon")                       # en annan bots kvot är orörd
 
 
 def test_regelbotar_handlar_inte_via_trade_py():

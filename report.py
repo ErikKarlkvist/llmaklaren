@@ -23,7 +23,7 @@ SCRIPTS = [
     ("bot/optflow.py", "Optionsflödet för USA-bolagen en gång i timmen: put/call, volym mot egen median och ovanliga kontrakt."),
     ("bot/macrocal.py", "Ekonomisk kalender: tunga makrobesked framåt, och en varning när hävstång läggs dygnet före ett sådant."),
     ("bot/discover.py", "Kandidater utanför bevakningslistan: Yahoos screener per börs och insynsköp. Gamla eller orimliga kurser ger ingen kandidat."),
-    ("bot/watchlist.py", "Bevakningslistan som Termy själv bygger vidare på (start 30 svenska och 20 amerikanska bolag, högst 80)."),
+    ("bot/watchlist.py", "Bevakningslistan som botarna själva bygger vidare på (start 30 svenska och 20 amerikanska bolag, högst 80)."),
     ("bot/review.py", "Botens egna beslut utvärderade: affärer mot index per verktyg, skäl och marknad, hur sent varje köp kom, och avstådda affärer."),
     ("learn.py", "Körs varje vardagskväll. Mäter hur kursen rörde sig efter varje signaltyp, så att botarna ser vilka signaler som fungerar."),
     ("q.py", "Korta svar ur all data för botarna: läget, en aktie, triggers, nyheter, insyn per person, SEC, egen utvärdering och botligan."),
