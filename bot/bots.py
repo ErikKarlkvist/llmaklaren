@@ -50,7 +50,10 @@ BOTS = {
     "tes": {"name": "Tessa", "kind": "llm", "risk": "medel",
             "strategy": "Läser djupt och tänker långsiktigt: en tes per innehav, veckor till månader.",
             "rounds": ["17:45"],
-            "rules": {"stop": 0.10, "stop_deriv": 0.25, "trail": False}},
+            # inget stopp som vi sätter åt henne (2026-12-21, med Erik): hon sätter det själv per post med `trade.py exit`.
+            # Poster från före det datumet behåller stoppet de öppnades med (legacy_stop).
+            "rules": {"stop": None, "stop_deriv": None, "trail": False, "legacy_before": "2026-12-21",
+                      "legacy": {"stop": 0.10, "stop_deriv": 0.25, "trail": False}}},
     "momentum": {"name": "Momo", "kind": "regel", "risk": "medel–hög",
                  "strategy": "De fem starkaste aktierna på 12-1 månader över sitt 200-dagarssnitt. Månadsvis.",
                  "rules": {"stop": 0.15, "stop_deriv": None, "trail": False}},
@@ -129,12 +132,54 @@ def renewal_line(today: date | None = None) -> str | None:
     return f"Kopplingen till {live()} gäller till {end} ({left} dagar kvar)."
 
 
+def _alarm_file():
+    return C.bot_dir() / "alarms.json"
+
+
+def alarms() -> list:
+    """Kurslarm som boten satt hos mäklaren. Larmen ligger hos mäklaren: det här är botens minne av dem, så att hon
+    tar bort ett larm när posten är såld eller nivån inte gäller längre."""
+    try:
+        return json.loads(_alarm_file().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+
+
+def alarm_add(ticker: str, alarm_id: str, text: str) -> dict:
+    rows = alarms()
+    if any(str(r["id"]) == str(alarm_id) for r in rows):
+        raise ValueError(f"larm {alarm_id} står redan i listan")
+    row = {"id": str(alarm_id), "ticker": ticker.upper(), "text": text.strip(), "set": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")}
+    _alarm_file().write_text(json.dumps(rows + [row], ensure_ascii=False, indent=1), encoding="utf-8")
+    return row
+
+
+def alarm_drop(alarm_id: str) -> dict:
+    rows = alarms()
+    hit = [r for r in rows if str(r["id"]) == str(alarm_id)]
+    if not hit:
+        raise ValueError(f"hittar inget larm med id {alarm_id}")
+    _alarm_file().write_text(json.dumps([r for r in rows if r not in hit], ensure_ascii=False, indent=1), encoding="utf-8")
+    return hit[0]
+
+
+def alarm_lines(held: set) -> list[str]:
+    """Rader till q.py: larmen som finns, och överst de som ska bort för att boten inte äger aktien längre."""
+    out = []
+    for r in alarms():
+        gone = r["ticker"] not in held and r["ticker"].removesuffix(".ST") not in {h.removesuffix(".ST") for h in held}
+        out.append((f"STÄDA: kurslarm {r['id']} på {r['ticker']} gäller en aktie du inte äger längre. Ta bort det hos {live()} "
+                    f"(delete_price_alert) och kör trade.py --bot {current()} alarm drop {r['id']}." if gone else
+                    f"Kurslarm {r['id']} på {r['ticker']} sedan {r['set'][:10]}: {r['text']}"))
+    return sorted(out, key=lambda s: not s.startswith("STÄDA"))
+
+
 def rule(key, bot=None, opened=None):
     """Botens regel. `opened`: när posten öppnades. En post från före botens `legacy_before` behåller de gamla
     automatiska reglerna (DEFAULTS), så att ett innehav inte tappar sitt stopp när regeln ändras."""
     r = BOTS.get(bot or current(), {}).get("rules", {})
     if opened and r.get("legacy_before") and opened[:10] < r["legacy_before"]:
-        return DEFAULTS[key]
+        return {**DEFAULTS, **r.get("legacy", {})}[key]
     return r[key] if key in r else DEFAULTS[key]
 
 

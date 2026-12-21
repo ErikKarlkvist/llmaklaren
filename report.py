@@ -115,6 +115,7 @@ def bot_prices(latest):
     De andra: samma marknadsdata plus deras egna innehav utanför listan, och deras derivat prissatta ur deras register."""
     if B.current() == "main":
         prices = {s["ticker"]: s["last"] for s in latest.get("signals", [])}
+        prices.update(latest.get("extra") or {})    # innehav utanför bevakningslistan
         prices.update(latest.get("quotes", {}))     # certifikat, minis och optioner, prissatta av senaste tick
         return prices, latest.get("fx", {})
     prices, fx = league.prices_from(latest)

@@ -12,9 +12,11 @@ def nej(fn, *a, match=""):
     assert match in str(e.value), e.value
 
 
-def test_kop_utanfor_bevakningslistan_stoppas(latest):
-    latest({"FOO.ST": 10.0})
-    nej(trade.buy, "FOO.ST", 1, "test", match="bevakningslistan")
+def test_kop_av_nagot_yahoo_inte_har_stoppas(latest, monkeypatch):
+    latest({"BOL.ST": 400.0})
+    monkeypatch.setattr(trade.D, "fetch_bars", lambda *a, **k: {})
+    trade._OUTSIDE.clear()
+    nej(trade.buy, "FOO.ST", 1, "test", match="Yahoo har ingen kurs")
 
 
 def test_kop_utan_kurs_stoppas():
@@ -64,7 +66,7 @@ def test_stort_certifikat_pa_aktie_varnar_men_laggs(latest, capsys):
     assert "OBS" not in capsys.readouterr().out                # 10 %: inom riktmärket
     trade.cert("bull", "AAPL", "3", "1500", "test")           # som TSLA-minin 30/11
     out = capsys.readouterr().out
-    assert "OBS: 1500 kr är 15% av portföljen i en derivatposition på en enskild aktie (riktmärke 10%)" in out
+    assert "OBS: 1500 kr är 15% av portföljen i en derivatposition på en enskild aktie." in out
     assert "TSLA-minin" in out and len(L.orders()) == 2
 
 
@@ -74,7 +76,7 @@ def test_stort_certifikat_pa_index_varnar_forst_over_15_procent(latest, capsys):
     assert "OBS" not in capsys.readouterr().out
     trade.cert("bear", "^OMX", "3", "1600", "test")
     out = capsys.readouterr().out
-    assert "på index (riktmärke 15%)" in out and "TSLA-minin" not in out
+    assert "på index." in out and "TSLA-minin" not in out
 
 
 def test_derivat_totalt_varnar_och_raknar_vantande(latest, capsys):
@@ -84,7 +86,7 @@ def test_derivat_totalt_varnar_och_raknar_vantande(latest, capsys):
     trade.cert("bull", "^OMX", "3", "1500", "test")
     assert "derivat totalt" not in capsys.readouterr().out
     trade.cert("bull", "MSFT", "3", "1000", "test")            # 4 500 kr av 10 000
-    assert "OBS: derivat totalt blir 45% av portföljen (riktmärke 40%)" in capsys.readouterr().out
+    assert "OBS: derivat totalt blir 45% av portföljen." in capsys.readouterr().out
     assert len(L.orders()) == 4
 
 

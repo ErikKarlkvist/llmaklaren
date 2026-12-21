@@ -209,6 +209,8 @@ def brief():
                        + " · ".join(f"[{q['id']}] {cut(q['q'], 200)}" for q in asked))
     if B.renewal_line():
         out.append(B.renewal_line())
+    if B.live():
+        out += B.alarm_lines(set(pos) | {o["ticker"] for o in L.orders() if o["status"] == "väntar"})
     out.append("Dagbok (senaste 3):")
     out += [f"  {cut(e, 260)}" for e in journal_entries()[-3:]]
     print("\n".join(out))
