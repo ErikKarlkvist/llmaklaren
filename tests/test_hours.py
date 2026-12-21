@@ -44,10 +44,10 @@ def test_nasta_runda_hoppar_over_helgen():
 
 
 def test_nasta_koll_for_en_bot_med_eget_schema():
-    """Bara Termys rundor publicerar panelen: en annan bots nästa koll är Termys första runda efter botens egen."""
+    """Varje bots runda publicerar panelen själv: nästa koll är botens egen nästa runda, inte Termys."""
     fri, tes = ["10:00", "13:00", "16:00", "17:00", "19:00", "21:00"], ["17:45"]
     assert hours.next_round(at("2026-11-30 10:02"), fri) == at("2026-11-30 13:00")
     assert hours.next_publish(at("2026-11-30 10:02")) == at("2026-11-30 12:45")           # Termy: som förut
-    assert hours.next_publish(at("2026-11-30 10:02"), fri) == at("2026-11-30 15:45")      # 13:00 syns först 15:45
-    assert hours.next_publish(at("2026-11-30 17:48"), tes) == at("2026-12-01 18:45")      # en runda om dagen
-    assert hours.next_publish(at("2026-11-27 21:02"), fri) == at("2026-11-30 12:45")      # över helgen
+    assert hours.next_publish(at("2026-11-30 10:02"), fri) == at("2026-11-30 13:00")      # hennes egen nästa runda
+    assert hours.next_publish(at("2026-11-30 17:48"), tes) == at("2026-12-01 17:45")      # en runda om dagen
+    assert hours.next_publish(at("2026-11-27 21:02"), fri) == at("2026-11-30 10:00")      # över helgen

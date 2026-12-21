@@ -347,7 +347,7 @@ BOT_FX = {"rocket", "stonks", "rainUp", "bull", "crab", "candles", "sweat", "sad
 
 def bot(lines):
     """Skriver maskotens repliker (data/bot.json) som report.py lägger i data.json. next_check = när panelen tidigast
-    kan visa nästa rundas repliker: Termys nästa runda, och för en annan bot Termys första runda efter botens egen."""
+    kan visa nästa rundas repliker: botens egen nästa runda, eftersom varje runda publicerar panelen själv."""
     out = []
     for raw in lines:
         fx, sep, text = raw.partition("|")

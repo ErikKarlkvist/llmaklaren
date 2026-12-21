@@ -117,8 +117,6 @@ def next_round(t: datetime | None = None, rounds: list[str] | None = None) -> da
 
 
 def next_publish(t: datetime | None = None, rounds: list[str] | None = None) -> datetime:
-    """När panelen tidigast kan visa nya repliker från en bot med schemat `rounds`. Bara Termys rundor
-    (SCHEDULED_ROUNDS) publicerar panelen, så det är Termys första runda efter botens egen nästa runda."""
-    from datetime import timedelta
-    own = next_round(t, rounds)
-    return next_round(own - timedelta(seconds=1)) if rounds else own
+    """När panelen tidigast kan visa nya repliker från en bot med schemat `rounds`: botens egen nästa runda,
+    eftersom varje bots runda publicerar panelen själv (utan `rounds`: Termys schema)."""
+    return next_round(t, rounds)

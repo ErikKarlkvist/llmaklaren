@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, config as C, exits as EX, hours, instruments as I, league, ledger as L, review
+from bot import bots as B, cloud, config as C, exits as EX, held as H, hours, instruments as I, league, ledger as L, review
 
 SCRIPTS = [
     ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
@@ -108,7 +108,6 @@ def movers(latest):
     return ([s for s in sig if s["market"] in open_m] or sig)[:8]
 
 
-HELD_RE = re.compile(r",? och vi har en position( i den)?")
 
 
 def bot_prices(latest):
@@ -163,9 +162,7 @@ def own(latest):
 
     trades = L.trades()
     bot = B.current()
-    triggers = latest.get("triggers", [])
-    if bot != "main":                              # de andra ska inte se vad Termy äger
-        triggers = [{**t, "why": HELD_RE.sub("", t["why"]), "strong": t.get("strong") and not t.get("held")} for t in triggers]
+    triggers = H.view(latest.get("triggers", []), bot)    # ingen bot ser vad en annan äger
     d = C.bot_dir()
     stop, stop_deriv = B.rule("stop"), B.rule("stop_deriv")
     return {
@@ -201,16 +198,32 @@ def own(latest):
     }
 
 
+def previous() -> dict:
+    """Termys del ur den senast byggda panelen, när hans vy inte går att bygga nu. Det gemensamma skrivs över av main()."""
+    for f in (C.DASHBOARD / "data-live.json", C.DATA / "panel.json"):
+        try:
+            old = json.loads(f.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if old.get("view") == "main":
+            return {**old, "stale": True}
+    raise RuntimeError("Termys vy gick inte att bygga, och det finns ingen tidigare panel att falla tillbaka på")
+
+
 def main():
     latest = json.loads(read(C.DATA / "latest.json") or "{}")
     fx = latest.get("fx", {})
-    mine = own(latest)
+    try:
+        mine = own(latest)
+    except Exception as ex:                       # Termys del går inte att bygga: hans förra står kvar, de andra uppdateras
+        print(f"[{B.name('main')}] vyn misslyckades: {ex!r}")
+        mine = previous()
     views = {}
     for b in B.ORDER[1:]:                         # varje annan bot, för valet av bot i panelen
         try:
             with B.use(b):
                 views[b] = own(latest)
-        except Exception as ex:                   # en trasig bot får aldrig stoppa Termys panel
+        except Exception as ex:                   # en trasig bot får aldrig stoppa de andras panel
             print(f"[{B.name(b)}] vyn misslyckades: {ex!r}")
     out = {
         "generated": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"),

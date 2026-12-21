@@ -28,7 +28,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, conds as CO, config as C, exits as EX, hours, instruments as I, ledger as L, macrocal as MC, optflow as OF, reddit as RD, review, sec as SEC, store, wake
+from bot import bots as B, cloud, conds as CO, config as C, exits as EX, held as H, hours, instruments as I, ledger as L, macrocal as MC, optflow as OF, reddit as RD, review, sec as SEC, store, wake
 
 MAX_TEXT = 4000
 MIN_TEXT = 300                          # kortare sparad text än så: hämta artikeln på nytt vid läsning
@@ -56,18 +56,9 @@ def since(days):
     return (datetime.now(C.TZ) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M")
 
 
-HELD_RE = re.compile(r",? och vi har en position( i den)?")
-
-
-def neutral(why: str) -> str:
-    """Triggertext utan Termys innehav, för de andra botarna: de ska inte veta vad någon annan bot äger."""
-    return why if B.current() == "main" else HELD_RE.sub("", why)
-
-
 def own_triggers(trig: list) -> list:
-    if B.current() == "main":
-        return trig
-    return [{**t, "why": neutral(t["why"]), "strong": t.get("strong") and not t.get("held")} for t in trig]
+    """Triggers som den valda boten ska se dem: innehavstexten bara för det den själv äger (bot/held.py)."""
+    return H.view(trig)
 
 
 def journal_entries():
@@ -269,8 +260,9 @@ def ticker(t, days=5):
     pm = latest().get("premarket", {}).get(t)
     if pm:
         print(f"  förhandel {pm['ts'][11:]}: {pm['price']:.2f} ({pct(pm['chg'])} mot gårdagens stängning)")
+    own = H.mine()
     for e in con.execute("SELECT ts, type, why FROM events WHERE ticker=? ORDER BY ts DESC LIMIT 8", (t,)):
-        print(f"  händelse {e['ts']} [{e['type']}] {cut(neutral(e['why']), 90)}")
+        print(f"  händelse {e['ts']} [{e['type']}] {cut(H.neutral(e['why'], t, own), 90)}")
     for n in con.execute("SELECT id, ts, source, title FROM news WHERE ticker=? ORDER BY ts DESC LIMIT 5", (t,)):
         print(f"  nyhet {n['id']} {n['ts']} [{n['source']}] {cut(n['title'], 80)}")
     print("\n".join(insider_lines(store.recent_insider(max(days, 30), t))))
@@ -379,9 +371,11 @@ def events(typ=None, days=7, strong=False):
     rows = con.execute(sql + " ORDER BY ts DESC LIMIT 25", args).fetchall()
     total = con.execute("SELECT count(*) FROM events WHERE ts>=?", (since(days),)).fetchone()[0]
     print(f"{len(rows)} av {total} händelser senaste {days} dagarna" + (f" (typ {typ})" if typ else ""))
+    own = H.mine()
     for r in rows:
-        strong = r["strong"] and (B.current() == "main" or neutral(r["why"]) == r["why"])   # ! bara för Termys innehav: visas inte
-        print(f"  {r['ts']} {'!' if strong else '-'} {short(r['ticker'])} [{r['type']}] @ {r['price']:.2f} {cut(neutral(r['why']), 80)}")
+        why = H.neutral(r["why"], r["ticker"], own)
+        strong = r["strong"] and why == r["why"]      # ! på en innehavstrigger bara för den som äger aktien
+        print(f"  {r['ts']} {'!' if strong else '-'} {short(r['ticker'])} [{r['type']}] @ {r['price']:.2f} {cut(why, 80)}")
 
 
 def news(t=None, days=2):

@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 
 from bot import config as C, data as D, edge as E, rotate, store, extras as X, hours, instruments as I, ledger as L, wake
-from bot import bots as B, cloud, conds as CO, discover, exits as EX, lock, macrocal as MC, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
+from bot import bots as B, cloud, conds as CO, discover, exits as EX, held as H, lock, macrocal as MC, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
 
 
 
@@ -160,8 +160,12 @@ def _run(force=False):
         bars.pop(t, None)
     base_prices, base_live = dict(prices), set(live)
 
-    # Termy först, precis som före de andra botarna
-    prices, live, quotes, pos, reg, filled = book(prices, live, fx, open_mkts, stats=stats)
+    # Termy först, precis som före de andra botarna. Ett fel hos honom stoppar inte de andra, lika lite som tvärtom
+    try:
+        prices, live, quotes, pos, reg, filled = book(prices, live, fx, open_mkts, stats=stats)
+    except Exception as ex:
+        log(f"[{B.name('main')}] bokföringen misslyckades: {ex!r}")
+        prices, live, quotes, filled = dict(base_prices), set(base_live), {}, []
 
     # sedan de andra botarna, var och en i sin egen portfölj och med sin egen kopia av kurserna
     books = {}
@@ -173,7 +177,7 @@ def _run(force=False):
                 if b in B.RULE_BOTS:
                     for line in RB.run(b, {k: v for k, v in bp.items() if k in blive}, fx, open_mkts):
                         log(f"[{B.name(b)}] {line}")
-        except Exception as ex:                   # en ny bot får aldrig stoppa Termys tick
+        except Exception as ex:                   # en bot får aldrig stoppa de andras tick
             log(f"[{B.name(b)}] bokföringen misslyckades: {ex!r}")
 
 
@@ -191,7 +195,9 @@ def _run(force=False):
 
     # hela texten för nya, matchade nyheter (max 6 per körning): innehav först, sedan pressmeddelanden, sist Yahoo.
     # Resten hämtas när någon läser dem (`q.py read`).
-    held_und = set(pos) | {I.get(t)["underlying"] for t in pos if I.get(t)}
+    # innehavstriggers räknas på alla botars innehav. Vem som äger vad står i held_by och visas bara för ägaren
+    held = H.by_bot(log)
+    held_und = set().union(*held.values()) if held else set()
     new_news.sort(key=lambda n: (n["ticker"] not in held_und, n["source"] == "Yahoo"))
     for n in new_news[:6]:
         try:
@@ -284,16 +290,17 @@ def _run(force=False):
 
     # förhandel i USA: ett innehav (eller underliggande till ett certifikat eller en mini) som gapar före öppning
     premarket = {}
-    us_und = [t for t in held_und if t not in reg and not t.startswith("^") and C.market_of(t) == "US"]
+    us_und = sorted(t for t in held_und if not t.startswith("^") and C.market_of(t) == "US")
     if us_und and hours.premarket():
         premarket = safe(lambda: D.fetch_premarket(us_und), {})
         for t, v in premarket.items():
             if abs(v["chg"]) >= C.PREMARKET_TRIG:
-                triggers.append({"ticker": t, "strong": True,
+                triggers.append({"ticker": t, "strong": True, "only_held": True,
                                  "why": f"förhandel {v['chg']:+.1%} till {v['price']:.2f} före öppning, och vi har en position"})
     for e in upcoming:
         if e["ticker"] in held_und and e["days"] <= 2:
-            triggers.append({"ticker": e["ticker"], "why": f"rapport {e['date']} och vi har en position i den", "strong": True})
+            triggers.append({"ticker": e["ticker"], "why": f"rapport {e['date']} och vi har en position i den", "strong": True,
+                             "only_held": e["days"] > 1})    # två dagar före: finns bara för den som äger aktien
         elif e["days"] <= 1:
             triggers.append({"ticker": e["ticker"], "why": f"rapport {e['date']}"})
     # utfall mot konsensus (EPS) för rapporter som just kommit
@@ -324,7 +331,13 @@ def _run(force=False):
     except Exception as ex:
         log(f"kandidatsökning misslyckades: {ex}")
 
-    snap = L.snapshot(prices, fx, bench_px.get("SE"), bench_px.get("US"))
+    H.tag(triggers, held)
+    try:
+        snap = L.snapshot(prices, fx, bench_px.get("SE"), bench_px.get("US"))
+    except Exception as ex:                        # förra tickens värde står kvar, och resten av ticken går vidare
+        log(f"[{B.name('main')}] värderingen misslyckades: {ex!r}")
+        old = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8")).get("equity", {}) if (C.DATA / "latest.json").exists() else {}
+        snap = {"cash": 0, "positions_value": 0, "equity": 0, **old, "ts": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")}
     for b, bp in books.items():
         try:
             with B.use(b):
@@ -356,7 +369,7 @@ def _run(force=False):
                                        stdout=open(C.DATA / "cron.log", "a"), stderr=__import__("subprocess").STDOUT)
     if not force and not os.environ.get("STOCKBOT_NO_WAKE"):
         try:
-            woke = wake.maybe_wake([t for t in triggers if t.get("strong")], open_mkts)
+            woke = wake.maybe_wake([t for t in H.view(triggers, "main") if t.get("strong")], open_mkts)   # extra rundor är Termys
             if woke:
                 log(f"VÄCKTE extra beslutsrunda: {woke}")
         except wake.WakeFailed as ex:

@@ -194,7 +194,7 @@ def test_andra_botar_ser_inte_termys_innehav_i_triggers():
 
 
 def test_nasta_koll_foljer_botens_eget_schema(offline, monkeypatch):
-    """Nettans och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
+    """Varje bots runda publicerar panelen själv, så nästa koll är botens egen nästa runda och inte Termys."""
     from datetime import datetime as real
 
     class Clock(real):
@@ -208,10 +208,10 @@ def test_nasta_koll_foljer_botens_eget_schema(offline, monkeypatch):
     assert nc() == "2026-11-30T12:45"
     with B.use("fri"):
         trade.bot(lines)
-        assert nc() == "2026-11-30T15:45"
+        assert nc() == "2026-11-30T13:00"
     with B.use("tes"):
         trade.bot(lines)
-        assert nc() == "2026-11-30T18:45"
+        assert nc() == "2026-11-30T17:45"
 
 
 def test_botligan_i_data_json(offline):
@@ -416,3 +416,93 @@ def test_veckans_sista_runda_kanns_igen_for_nettan_och_tessa():
     for f in ("docs/molnrunda-fri.md", "docs/molnrunda-tes.md"):
         text = (C.ROOT / f).read_text(encoding="utf-8")
         assert "Veckoreflektion" in text and "REFLECTION.md" in text
+
+
+# --- ingen bot hänger på Termy ----------------------------------------------------------------------
+
+def test_ett_fel_i_termys_bokforing_stoppar_inte_de_andra(offline, monkeypatch):
+    """Termys bokföring gick först och utan skydd: ett fel där gav ingen bot kurser eller fyllda order."""
+    offline["BOL.ST"] = 480.0
+    with B.use("fri"):
+        L.add_order("BOL.ST", "KÖP", 2, "[övrigt] test")
+    real = tick.book
+
+    def book(*a, **k):
+        if B.current() == "main":
+            raise RuntimeError("trasig")
+        return real(*a, **k)
+    monkeypatch.setattr(tick, "book", book)
+    tick.main(force=True)
+    with B.use("fri"):
+        _, pos = L.state()
+        assert pos["BOL.ST"]["qty"] == 2
+    log = (C.DATA / "tick.log").read_text(encoding="utf-8")
+    assert "[Termy] bokföringen misslyckades" in log and " ok, öppna" in log
+    assert json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))["signals"]
+
+
+def test_ett_fel_i_termys_vy_stoppar_inte_panelen(offline, monkeypatch, capsys):
+    """Termys del byggdes först och utan skydd: ett fel där gav ingen data.json för någon."""
+    import report
+    tick.main(force=True)
+    report.main()
+    before = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
+    with B.use("fri"):
+        L.add_order("BOL.ST", "KÖP", 2, "[övrigt] test")
+    real = report.own
+
+    def own(latest):
+        if B.current() == "main":
+            raise RuntimeError("trasig")
+        return real(latest)
+    monkeypatch.setattr(report, "own", own)
+    report.main()
+    d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
+    assert d["stale"] and d["view"] == "main" and d["equity"] == before["equity"]
+    assert [o["ticker"] for o in d["views"]["fri"]["pending"]] == ["BOL.ST"]      # de andra är färska
+    assert "[Termy] vyn misslyckades" in capsys.readouterr().out
+
+
+def test_innehavstriggers_galler_den_bot_som_ager_aktien(offline, monkeypatch):
+    """Rapport, förhandel, SEC och nyheter i innehav räknades bara på Termys innehav."""
+    from bot import data as D, extras as X, held as H, hours
+    offline["NVDA"] = 100.0
+    tick.main(force=True)
+    with B.use("fri"):
+        L.add_order("NVDA", "KÖP", 1, "[övrigt] test")
+    tick.main(force=True)
+    monkeypatch.setattr(hours, "premarket", lambda t=None: True)
+    monkeypatch.setattr(D, "fetch_premarket", lambda tickers, now=None: {"NVDA": {"price": 92.0, "chg": -0.08, "ts": "2026-12-09 11:45"}})
+    monkeypatch.setattr(X, "upcoming_earnings", lambda n=4: [{"ticker": "NVDA", "date": "2026-12-23", "days": 1}])
+    tick.main(force=True)
+    trig = [t for t in json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))["triggers"] if t["ticker"] == "NVDA"]
+    assert all(t["held_by"] == ["fri"] for t in trig if t.get("held"))
+    fri = {t["why"].split()[0]: t for t in H.view(trig, "fri")}
+    assert fri["förhandel"]["strong"] and fri["förhandel"]["why"].endswith("och vi har en position")
+    assert fri["rapport"]["strong"] and "vi har en position" in fri["rapport"]["why"]
+    for other in ("main", "tes"):                                   # de som inte äger: neutralt, och aldrig vem som äger
+        seen = H.view(trig, other)
+        assert not any(t["why"].startswith("förhandel") for t in seen)
+        [rep] = [t for t in seen if t["why"].startswith("rapport")]
+        assert rep["why"] == "rapport 2026-12-23" and not rep["strong"]
+        assert not any(k in t for t in seen for k in ("held", "held_by", "only_held"))
+
+
+def test_panelen_visar_aldrig_vem_som_ager_vad(offline, monkeypatch):
+    """Triggers för en annan bots innehav (också Montys) får inte synas i Termys del eller i någon annans vy."""
+    import report
+    from bot import data as D, hours
+    offline["NVDA"] = 100.0
+    tick.main(force=True)
+    with B.use("fri"):
+        L.add_order("NVDA", "KÖP", 1, "[övrigt] test")
+    tick.main(force=True)
+    monkeypatch.setattr(hours, "premarket", lambda t=None: True)
+    monkeypatch.setattr(D, "fetch_premarket", lambda tickers, now=None: {"NVDA": {"price": 92.0, "chg": -0.08, "ts": "2026-12-09 11:45"}})
+    tick.main(force=True)
+    report.main()
+    raw = (C.DASHBOARD / "data.json").read_text(encoding="utf-8")
+    d = json.loads(raw)
+    assert "held_by" not in raw and "only_held" not in raw
+    assert not any(t["why"].startswith("förhandel") for t in d["triggers"] + d["views"]["tes"]["triggers"])
+    assert any(t["why"].startswith("förhandel") and t["strong"] for t in d["views"]["fri"]["triggers"])
