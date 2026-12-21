@@ -81,6 +81,14 @@ def status(market: str, t: datetime | None = None) -> str:
     return "öppen"
 
 
+def round_mode(t: datetime | None = None) -> str:
+    """Vad en schemalagd runda ska göra just nu: "öppen" (minst en börs är öppen: vanlig runda), "morgon" (ingen är
+    öppen än, men Stockholm öppnar senare idag: läs och förbered, det finns inga kurser för dagen) eller "stängt"."""
+    if any_open(t):
+        return "öppen"
+    return "morgon" if status("SE", t) == "före öppning" else "stängt"
+
+
 def hours_today(market: str, t=None) -> str:
     """Dagens öppettider uttryckt i svensk tid."""
     lt = _local(market, t)

@@ -49,6 +49,34 @@ def test_verkligt_avslut_bokfors_till_ratt_kurs_med_montroses_avgifter(offline):
         assert not L.state()[1] and float(L.trades()[-1]["courtage_sek"]) == 1.0
 
 
+def test_morgonrundan_fore_oppning_far_lagga_ett_forslag(offline, monkeypatch):
+    """08:50 är Stockholm inte öppet än. Rundan ska ändå gå (läget "morgon"), och ett förslag tas emot och väntar på Erik."""
+    from datetime import datetime
+    from bot import hours
+    assert "08:50" in B.rounds("mon")
+    mon = lambda h, m, d=21: datetime(2026, 12, d, h, m, tzinfo=C.TZ)
+    monkeypatch.undo()                                                 # riktiga öppettider för lägena
+    assert hours.round_mode(mon(8, 50)) == "morgon"                    # måndag före öppning
+    assert hours.round_mode(mon(10, 15)) == "öppen"
+    assert hours.round_mode(mon(19, 15)) == "öppen"                    # bara New York
+    assert hours.round_mode(mon(23, 0)) == "stängt"
+    assert hours.round_mode(mon(8, 50, d=20)) == "stängt"              # söndag
+    assert hours.round_mode(mon(8, 50, d=25)) == "stängt"              # juldagen
+
+
+def test_forslag_fore_oppning_vantar_pa_erik(offline, monkeypatch, capsys):
+    from bot import hours
+    offline["BOL.ST"] = 480.0
+    tick.main(force=True)
+    monkeypatch.setattr(hours, "is_open", lambda m, t=None: False)
+    with B.use("mon"):
+        o = trade.buy("BOL.ST", 2, "[rapport] morgonens rapport · gäller upp till 482")
+        assert "när Erik godkänt den hos Montrose" in capsys.readouterr().out
+        tick.main(force=True)
+        row = [r for r in L.orders() if r["id"] == o["id"]][0]
+        assert row["status"] == "väntar" and not L.trades()
+
+
 def test_montroses_courtage_har_golv_och_tak_och_lagre_vaxling():
     with B.use("mon"):
         assert L.costs("SE", 100.0, 1.0) == (1.0, 0.0)                 # golv 1 kr
