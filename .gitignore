@@ -7,6 +7,7 @@ __pycache__/
 # Spelets data och loggar (skrivs av skripten, hålls lokalt)
 data/
 dashboard/data.json
+dashboard/data-live.json
 
 # Lokala inställningar för Claude Code
 .claude/settings.local.json

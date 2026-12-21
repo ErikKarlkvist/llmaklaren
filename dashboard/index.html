@@ -1,8 +1,5 @@
-<title>Montyolose</title>
+<title>LLMäklaren</title>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect x='2' y='5' width='60' height='54' rx='9' fill='%232b2b2b'/%3E%3Crect x='7' y='10' width='50' height='44' rx='6' fill='%23050605'/%3E%3Cpath d='M14 21h12M38 21h12' stroke='%2384e53a' stroke-width='3' stroke-linecap='round'/%3E%3Crect x='15' y='25' width='10' height='10' rx='2' fill='%2384e53a'/%3E%3Crect x='39' y='25' width='10' height='10' rx='2' fill='%2384e53a'/%3E%3Cpath d='M21 43Q32 51 43 43' fill='none' stroke='%2384e53a' stroke-width='3.5' stroke-linecap='round'/%3E%3C/svg%3E">
-<!-- Till Claude i en ny session: det här är panelen för Yolobot, en papperstrading utan riktiga pengar.
-     Projektet ligger i /Users/erik/Work/stockbot. Flytta sessionen dit och läs CLAUDE.md innan du svarar.
-     Senaste data finns i den publicerade filen data.json (läs med Artifact read och path "data.json"). -->
 <meta name="claude:viewport-fit-sides" content="cover">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500;700&family=Press+Start+2P&family=Archivo:wdth,wght@125,500;125,600&family=Space+Grotesk:wght@500;700&display=swap">
@@ -32,6 +29,13 @@
   --accent: oklch(0.88 0.17 95); --on-accent: #0b0a1f; --warn: oklch(0.76 0.17 55); --danger: oklch(0.68 0.22 25);
   --plan: oklch(0.74 0.2 320); --added: oklch(0.8 0.12 215);
   --font-display: "Press Start 2P", var(--font-mono); --dsize: 0.8; --radius: 0; --radius-chip: 0;
+}
+[data-skin=skarp] {
+  --bg: #071013; --bg-panel: #0e1c21; --bg-hover: #16292f; --grid: #0a161a; --border: #1f3a42; --border-strong: #2f5661;
+  --fg: #f2f7f6; --fg-body: #d3e0df; --fg-muted: #98b0b1; --fg-faint: #6c8789;
+  --accent: oklch(0.8 0.15 55); --on-accent: #071013; --warn: oklch(0.86 0.14 95); --danger: oklch(0.68 0.2 20);
+  --plan: oklch(0.78 0.12 320); --added: oklch(0.8 0.11 200);
+  --font-display: var(--font-mono); --dsize: 1; --radius: 2px; --radius-chip: 2px;
 }
 [data-skin=klot] {
   --bg: #050b18; --bg-panel: #0b1529; --bg-hover: #13213c; --grid: #081120; --border: #1b2c4b; --border-strong: #2b4169;
@@ -174,9 +178,6 @@ tbody tr:last-child td { border-bottom: 0; }
 @media (prefers-reduced-motion: reduce) { .macro.run { overflow-x: auto; scrollbar-width: thin; scrollbar-color: var(--border-strong) transparent; } }
 .macro .n { font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-faint); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .macro .x { font-family: var(--font-mono); font-size: 13px; color: var(--fg); font-variant-numeric: tabular-nums; }
-.handover { font-family: var(--font-mono); font-size: 12px; white-space: pre-wrap; background: var(--bg); border: 1px solid var(--border); border-left: 2px solid var(--accent); padding: 12px; margin: 12px 0; color: var(--fg); }
-.copy { font-family: var(--font-mono); font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; height: 30px; padding: 0 14px; background: var(--accent); color: var(--on-accent); border: 0; cursor: pointer; margin-right: 10px; }
-.copy:hover { opacity: 0.9; }
 #sources a { color: var(--accent); text-decoration: none; border-bottom: 1px solid color-mix(in oklch, var(--accent) 40%, transparent); }
 #sources a:hover { border-bottom-color: var(--accent); }
 /* Hopfällbara sektioner */
@@ -227,7 +228,7 @@ html, body { max-width: 100%; overflow-x: clip; }
 :focus-visible { outline: 1px solid var(--accent); outline-offset: 2px; }
 
 /* Hörn per tema */
-.stats, .panel, .chart, .macro, .scripts, .botbox, .say, .handover, .copy, .tabs, .md code, .pick { border-radius: var(--radius); }
+.stats, .panel, .chart, .macro, .scripts, .botbox, .say, .tabs, .md code, .pick { border-radius: var(--radius); }
 .chip, .mood, .meter, .meter i { border-radius: var(--radius-chip); }
 .tag { border-radius: calc(var(--radius) / 3); }
 .scripts, .tabs { overflow: hidden; }
@@ -432,7 +433,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 
 /* Rosé: Archivo bred, pillerknappar och vinröd nivåchip */
 [data-skin=rose] h1, [data-skin=rose] .say .meme, [data-skin=rose] .mood, [data-skin=rose] .pick button { font-stretch: 125%; font-weight: 500; letter-spacing: -0.01em; }
-[data-skin=rose] .chip.tier, [data-skin=rose] .copy { background: var(--wine); color: #fff; border-color: var(--wine); }
+[data-skin=rose] .chip.tier { background: var(--wine); color: #fff; border-color: var(--wine); }
 [data-skin=rose] .say { border-left-width: 1px; }
 [data-skin=klot] h1 { font-weight: 700; }
 
@@ -480,12 +481,13 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 
 <main class="wrap">
   <header class="bar-top">
-    <h1 class="sr-only">Montyolose – Yolobots papperstrading, inga riktiga pengar</h1>
+    <h1 class="sr-only">LLMäklaren – Yolobots papperstrading, inga riktiga pengar</h1>
       <div class="views"><button type="button" class="views-btn" id="views-btn" aria-expanded="false" aria-controls="views-menu">Inställningar <span class="cnt" id="views-count"></span> ▾</button>
         <div class="views-menu" id="views-menu" role="dialog" aria-label="Inställningar" hidden>
-          <section class="msec"><h3>Börser</h3><div class="chips" id="chips"><span class="chip tier">Nivå 0 kr/mån</span></div></section>
+          <section class="msec"><h3>Börser</h3><div class="chips" id="chips"></div></section>
           <section class="msec"><h3>Bot och tema</h3><div class="pick" id="pick" role="group" aria-label="Välj bot och tema"></div></section>
           <section class="msec"><h3>Vyer</h3><div id="views-list"></div></section>
+          <section class="msec" id="app-sec" hidden><h3>App</h3><div class="pick"><button type="button" id="app-btn">Installera som app</button></div></section>
         </div></div>
     <span class="updated" id="updated"><span class="dot"></span>Laddar…</span>
   </header>
@@ -555,7 +557,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
     <section class="sub" aria-labelledby="h-review"><h3 id="h-review">Mina affärer mot index</h3><div class="panel tbl" id="review"></div></section>
   </details>
 
-  <details class="fold w" id="f-trades" open><summary><h2>Affärer · exakt vad man hade lagt på Avanza</h2></summary>
+  <details class="fold w" id="f-trades" open><summary><h2>Affärer · exakt vad man hade lagt in hos mäklaren</h2></summary>
     <div class="panel tbl" id="trades"></div>
   </details>
 
@@ -567,7 +569,6 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
       <button class="tab" role="tab" aria-selected="false" data-tab="features" id="tab-features">Önskelista</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="scripts" id="tab-scripts">Skript och regler</button>
       <button class="tab" role="tab" aria-selected="false" data-tab="sources" id="tab-sources">Datakällor</button>
-      <button class="tab" role="tab" aria-selected="false" data-tab="handover" id="tab-handover">Ny session</button>
     </div>
     <div class="panel md journal" data-panel="journal" id="journal"></div>
     <div class="panel md" data-panel="strategy" id="strategy" hidden></div>
@@ -575,17 +576,11 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
     <div class="panel md" data-panel="features" id="features" hidden></div>
     <div data-panel="scripts" id="scripts" hidden></div>
     <div class="panel tbl" data-panel="sources" id="sources" hidden></div>
-    <div class="panel md" data-panel="handover" id="handover" hidden>
-      <p>Starta en ny Claude Code-session och klistra in texten nedan. Projektets <code>CLAUDE.md</code> innehåller resten.</p>
-      <pre class="handover" id="handover-text"></pre>
-      <button class="copy" id="copy-handover" type="button">Kopiera</button>
-      <span class="label" id="copy-status" aria-live="polite"></span>
-    </div>
   </details>
 
   </div>
 
-  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, Avanza Mini-courtage (0,25 %, min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. Inget här är investeringsråd.</p>
+  <p class="foot">Kurser från Yahoo Finance, upp till 15 minuter fördröjda. Allt bokförs i SEK. Ordrar fylls vid nästa tick när marknaden är öppen. Aktier: 0,05 % slippage, courtage 0,25 % (min 1 kr eller 1 USD) och 0,25 % växling för USA. Certifikat, mini futures och optioner simuleras från underliggande kurs och är uppskattningar, inte emittentens riktiga kurs. <span id="live-foot" hidden>Monty är undantaget: ett riktigt konto hos Montrose, där boten bara förbereder ordern, Erik godkänner den själv och affären bokförs till den kurs som faktiskt gällde (courtage 0,15 %, växling 0,12 %).</span> Inget här är investeringsråd.</p>
 </main>
 
 <script>
@@ -682,7 +677,7 @@ function chart(series, start) {
 }
 
 // Botligan: alla botar från sin egen start på 10 000 kr. Färgerna är temats variabler, så alla fem teman följer med.
-const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", tes: "var(--added)", momentum: "var(--warn)", index: "var(--fg-muted)" };
+const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", mon: "var(--fg)", tes: "var(--added)", momentum: "var(--warn)", index: "var(--fg-muted)" };
 function leagueChart(bots, start) {
   const live = bots.filter(b => Array.isArray(b.series) && b.series.length);
   const days = [...new Set(live.flatMap(b => b.series.map(p => p.d)))].sort();
@@ -762,7 +757,10 @@ function render(d) {
   const names = { SE: "Stockholm", US: "New York" };
   const who = d.view_missing ? `<span class="chip">Ingen data för ${esc(skinById(skinId).bot)} än · visar Termy</span>`
     : d.view && d.view !== "main" ? `<span class="chip">Visar ${esc(d.view_name)} · ${d.view_kind === "regel" ? "regelbot" : "LLM-bot"}</span>` : "";
-  $("chips").innerHTML = who + `<span class="chip tier">Nivå ${esc(d.tier)}</span>` +
+  // en bot som inte finns i datan (t.ex. den med riktigt konto, i den publika panelen) går inte att välja
+  document.querySelectorAll("#pick button").forEach(b => { const id = skinById(b.dataset.pick).botId; b.hidden = !(id === "main" || (d.views && d.views[id])); });
+  $("live-foot").hidden = !(d.bots || []).some(b => b.id === "mon");
+  $("chips").innerHTML = who + (d.live ? `<span class="chip tier">Riktigt konto hos ${esc(d.live)} · varje order godkänns av Erik</span>` : "") +
     Object.entries(d.markets || {}).map(([k, m]) => `<span class="chip"><span class="dot${m.status === "öppen" ? " open" : ""}"></span>${esc(names[k] || k)} · ${m.status === "öppen" ? esc(m.hours) : esc(m.status)}</span>`).join("") +
     (d.fx?.USD ? `<span class="chip">USD/SEK ${num(d.fx.USD, 3)}</span>` : "");
   const openNow = Object.entries(d.markets || {}).filter(([, m]) => m.status === "öppen").map(([k]) => names[k] || k);
@@ -776,7 +774,7 @@ function render(d) {
     <div class="stat"><span class="label">S&amp;P 500 samma period</span><span class="v ${sign(d.bench_us)}">${pct(d.bench_us, 2)}</span><span class="s">${vs(d.bench_us)}</span></div>
     <div class="stat"><span class="label">Kassa</span><span class="v">${kr(d.cash)}</span><span class="s">${d.positions.length} innehav</span></div>
     <div class="stat"><span class="label">Betalda avgifter</span><span class="v down">${kr(d.fees_paid, 2)}</span><span class="s">${d.trades.length} affärer</span></div>
-    <div class="stat goal"><span class="label">Månadsmål ${esc(d.month)} · ${kr(d.goal)} vinst${d.view && d.view !== "main" ? " (bara Termys månad låser upp nivån)" : " låser upp 100 kr/mån"}</span>
+    <div class="stat goal"><span class="label">Månadsmål ${esc(d.month)} · ${kr(d.goal)} vinst</span>
       <div class="goal-row"><span class="v ${sign(d.month_pnl)}">${(d.month_pnl > 0 ? "+" : "") + kr(d.month_pnl, 2)}</span><span class="s">av ${kr(d.goal)} · ${Math.round(Math.max(0, prog) * 100)} %</span></div>
       <div class="meter" aria-label="Framsteg mot månadsmålet"><i class="${prog < 0 ? "neg" : ""}" style="width:${Math.abs(prog) * 100}%"></i></div>
       <div class="ticks"><span>0</span><span>250</span><span>500</span><span>750</span><span>1 000 kr</span></div></div>`;
@@ -827,7 +825,6 @@ function render(d) {
     { h: "Slog index", n: 1, f: r => r.measured ? `${r.beat} av ${r.measured}` : "–" }],
     [...(R.total ? [{ ...R.total, name: "Alla" }] : []), ...grp("Verktyg: ", R.by_kind), ...grp("Skäl: ", R.by_why)],
     "Inga affärer än. Varje position jämförs med index under samma tid, efter avgifter.");
-  $("handover-text").textContent = d.handover || "";
   $("sources").innerHTML = table([
     { h: "Källa", cls: () => "id", f: r => safeUrl(r.url) ? `<a href="${esc(r.url)}" target="_blank" rel="noopener">${esc(r.name)}</a>` : esc(r.name) },
     { h: "Vad", cls: () => "wrap", f: r => esc(r.what) },
@@ -839,7 +836,7 @@ function render(d) {
   $("trades").innerHTML = table([
     { h: "Tid", cls: () => "id", f: r => esc(r.ts) },
     { h: "", f: r => `<span class="tag ${r.side === "KÖP" ? "fill-ok" : "fill-danger"}">${esc(r.side)}</span> ${kindTag(r.kind)}` },
-    { h: "På Avanza", cls: () => "av", f: r => esc(r.avanza || `${r.side} ${r.qty} ${r.ticker}`) },
+    { h: "Hos mäklaren", cls: () => "av", f: r => esc(r.avanza || `${r.side} ${r.qty} ${r.ticker}`) },
     { h: "Belopp", n: 1, f: r => kr(r.gross_sek, 2) }, { h: "Avgifter", n: 1, f: r => num(Number(r.courtage_sek || 0) + Number(r.fx_fee_sek || 0)) },
     { h: "Kassa efter", n: 1, f: r => kr(r.cash_after, 2) }, { h: "Varför", cls: () => "wrap", f: r => esc(r.reason) }],
     d.trades, "Inga affärer än.");
@@ -849,7 +846,7 @@ function render(d) {
   $("features").innerHTML = features(d.features_md);
   const r = d.rules, p = v => Math.round(v * 100) + " %";
   $("scripts").innerHTML = `<div class="scripts">${d.scripts.map(s => `<div class="script"><b>${esc(s.file)}</b><span>${esc(s.what)}</span></div>`).join("")}
-    <div class="script"><b>Riskregler</b><span>Aktier max ${p(r.max_position)} per bolag, stopp −${p(r.stop)}. Derivat max ${p(r.max_deriv)} per position på index${r.max_deriv_stock != null ? `, ${p(r.max_deriv_stock)} på en enskild aktie,` : ''} och ${p(r.max_deriv_total)} totalt, stopp −${p(r.stop_deriv)} (inte optioner). Max ${r.max_buys_week} köp per vecka, inget tak på antal innehav. Courtage ${esc(r.courtage)}, växling ${num(r.fx_fee * 100)} % i USD, slippage ${num(r.slippage * 100)} % på aktier.</span></div></div>`;
+    <div class="script"><b>Riskregler</b><span>${r.max_position != null ? `Aktier max ${p(r.max_position)} per bolag` : 'Aktier utan tak per bolag'}, ${r.stop != null ? `stopp −${p(r.stop)}` : 'stopp bara om boten sätter det själv'}. Riktmärken som varnar men inte stoppar: derivat ${p(r.max_deriv)} per position på index${r.max_deriv_stock != null ? `, ${p(r.max_deriv_stock)} på en enskild aktie,` : ''} och ${p(r.max_deriv_total)} totalt${r.stop_deriv != null ? `, stopp −${p(r.stop_deriv)} (inte optioner)` : ''}. Riktmärke ${r.max_buys_week} köp per vecka, inget tak på antal innehav. Courtage ${esc(r.courtage)}, växling ${num(r.fx_fee * 100)} % i USD, slippage ${num(r.slippage * 100)} % på aktier.</span></div></div>`;
   mascot(d);
   hotTips(d);
   talk(d);
@@ -872,12 +869,6 @@ document.querySelectorAll("details.fold").forEach(el => {
 const setAll = open => document.querySelectorAll("details.fold").forEach(el => { el.open = open; folds[el.id] = open; saveFolds(); });
 $("fold-all").addEventListener("click", () => setAll(false));
 $("open-all").addEventListener("click", () => setAll(true));
-
-$("copy-handover").addEventListener("click", () => {
-  const t = $("handover-text").textContent, st = $("copy-status");
-  const pick = () => { const r = document.createRange(); r.selectNodeContents($("handover-text")); const s = getSelection(); s.removeAllRanges(); s.addRange(r); st.textContent = "Markerad, kopiera med ⌘C"; };
-  try { navigator.clipboard.writeText(t).then(() => { st.textContent = "Kopierad"; }, pick); } catch (e) { pick(); }
-});
 
 /* ---------- Layout: vyer i ett 12-kolumnsrutnät. Ordning, bredd och dolda vyer sparas per webbläsare. ---------- */
 const LAYOUT_KEY = "yolobot-layout";
@@ -1150,7 +1141,7 @@ const SKINS = [
     <rect x="46" y="96" width="108" height="5" rx="2.5" fill="${D}" opacity=".6"/>
     <rect x="54" y="42" width="92" height="52" rx="9" fill="#1a0710" ${O}/>
     <rect x="60" y="46" width="22" height="4" rx="2" fill="#fff" opacity=".12"/>`; } },
-  { id: "pixel", bot: "Fritz", botId: "fri", name: "Arkad", desc: "Fritz, LLM-boten med helt eget omdöme. 8-bitars spelfigur med pixelarmar som rör sig i hack. Mörk indigo, lila och myntgul accent.",
+  { id: "pixel", bot: "Nettan", botId: "fri", name: "Arkad", desc: "Nettan, LLM-boten med helt eget omdöme. 8-bitars spelfigur med pixelarmar som rör sig i hack. Mörk indigo, lila och myntgul accent.",
     g: { ex: [70, 110], ey: 86, ew: 20, eh: 20, erx: 0, browY: 78, mouthX: 100, mouthY: 122, mouthW: 22, sw: 6, cap: "square", tear: [78, 110], sweat: [168, 52], shRx: 0, arms: { L: [50, 172], R: [150, 172] }, base: 10, step: 22.5 }, crisp: true,
     back: p => { const m = "oklch(0.62 0.19 295)", d = "oklch(0.34 0.12 285)";
       const arm = (id, x, peace) => `<g id="${p}${id}"><rect x="${x - 5}" y="170" width="10" height="20" fill="${d}"/><rect x="${x - 5}" y="190" width="10" height="10" fill="${m}"/>
@@ -1206,7 +1197,13 @@ const SKINS = [
     <rect x="110" y="154" width="34" height="8" rx="4" fill="${A}" ${S}/>
     <text x="110" y="176" font-family="var(--font-mono)" font-size="7" font-weight="700" letter-spacing="1.5" fill="var(--fg-faint)">INDY</text>`; } },
 ];
-const ORDER = ["terminal", "pixel", "klot", "rose", "valv"];
+{ // Monty är Nettans upplägg mot ett riktigt konto: samma figur i andra färger
+  const px = SKINS.find(s => s.id === "pixel");
+  SKINS.push({ ...px, id: "skarp", bot: "Monty", botId: "mon", name: "Skarp",
+    desc: "Monty, Nettans upplägg mot ett riktigt konto hos Montrose: boten förbereder ordern, Erik godkänner. Samma spelfigur i koppar mot mörk petrol.",
+    back: p => px.back(p).replaceAll("oklch(0.62 0.19 295)", "oklch(0.66 0.14 50)").replaceAll("oklch(0.34 0.12 285)", "oklch(0.38 0.08 45)").replaceAll("#0c0a20", "#081215") });
+}
+const ORDER = ["terminal", "pixel", "skarp", "klot", "rose", "valv"];
 SKINS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 const skinById = id => SKINS.find(s => s.id === id) || SKINS[0];
 const skinOfBot = b => SKINS.find(s => s.botId === b) || SKINS[0];
@@ -1585,6 +1582,19 @@ SKINS.forEach(sk => {
   b.addEventListener("click", () => choose(sk.id));
   $("pick").appendChild(b);
 });
+
+// Installera panelen som egen app från Claudes skrivbordsapp. Knappen syns bara där det går (artefakten måste ha
+// förmågan desktop), annars händer ingenting.
+(async () => {
+  try {
+    const dk = window.claude && window.claude.use ? await window.claude.use("desktop") : null;
+    const st = dk && dk.install ? await dk.install.state() : null;
+    if (st !== "available" && st !== "installed") return;
+    $("app-sec").hidden = false;
+    $("app-btn").textContent = st === "installed" ? "Öppna appen" : "Installera som app";
+    $("app-btn").addEventListener("click", () => st === "installed" ? dk.install.open && dk.install.open() : dk.install.request());
+  } catch (e) {}
+})();
 
 const hm = t => t.toLocaleTimeString("sv-SE", { hour: "2-digit", minute: "2-digit", timeZone: TZS });
 const dayOf = t => t.toLocaleDateString("sv-SE", { timeZone: TZS });

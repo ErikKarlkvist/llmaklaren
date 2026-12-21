@@ -17,10 +17,10 @@ def nej(fn, *a, match):
 
 # --- riskregler ------------------------------------------------------------------------------------------
 
-def test_aktietaket_raknar_vantande_kop_i_samma_aktie(latest):
+def test_kassan_raknar_vantande_kop(latest):
     latest({"BOL.ST": 480.0})
-    trade.buy("BOL.ST", 5, "[styrka] test")                   # 2 400 kr
-    nej(trade.buy, "BOL.ST", 1, "[styrka] test", match="25%")   # 2 400 + 480 > 2 500, fast inget är fyllt än
+    trade.buy("BOL.ST", 20, "[styrka] test")                  # 9 600 kr
+    nej(trade.buy, "BOL.ST", 1, "[styrka] test", match="väntande köp")   # 9 600 + 480 > 10 000, fast inget är fyllt än
 
 
 def test_derivattaket_raknar_vantande_order_i_samma_instrument(latest):
@@ -28,7 +28,9 @@ def test_derivattaket_raknar_vantande_order_i_samma_instrument(latest):
     iid = I.make_cert("bull", "BOL.ST", 2)
     L.add_order(iid, "KÖP", 0, "test", amount=1000)
     cash, pos = L.state()
-    nej(trade.deriv_checks, iid, 1000, 1000.0, *trade.latest(), cash, pos, match="10%")
+    trade.NOTES.clear()
+    trade.deriv_checks(iid, 1000, 1000.0, *trade.latest(), cash, pos)
+    assert "2000 kr är 20% av portföljen" in trade.NOTES[0]              # 1 000 väntar redan i samma instrument
 
 
 def test_vantande_option_kostar_premien_i_kronor_utan_vaxling(latest):
@@ -40,7 +42,7 @@ def test_vantande_option_kostar_premien_i_kronor_utan_vaxling(latest):
 
 def test_avvisad_derivatorder_lamnar_inget_instrument_kvar(latest):
     latest({"BOL.ST": 480.0})
-    nej(trade.cert, "bull", "BOL.ST", 2, 2000, "[nyhet] test", match="10%")
+    nej(trade.cert, "bull", "BOL.ST", 2, 20000, "[nyhet] test", match="räcker inte")    # mer än kassan
     assert not [v for v in I.load().values() if v["kind"] == "cert"]
 
 

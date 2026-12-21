@@ -4,7 +4,7 @@ import csv
 import uuid
 from datetime import datetime
 
-from . import cloud, config as C, hours, instruments as I
+from . import bots as B, cloud, config as C, hours, instruments as I
 
 # Bokföringen är per bot (data/ för Termy, data/bots/<id>/ för övriga; i molnläge kolumnen portfolio)
 ORDERS = C.BotPath("orders.csv")
@@ -55,9 +55,16 @@ def fx_rate(currency: str, fx: dict) -> float:
 
 def costs(market: str, gross_local: float, fx: float):
     """Courtage och växlingsavgift i SEK för en affär."""
+    foreign = C.MARKETS[market]["currency"] != "SEK"
+    own = B.fees()
+    if own:                                        # en riktig mäklares prislista: golv och tak i SEK
+        courtage = max(own["min_sek"], gross_local * fx * own["rate"])
+        cap = own.get("max_sek", {}).get(market)
+        courtage = min(courtage, cap) if cap else courtage
+        return round(courtage, 2), round(gross_local * fx * own["fx"] if foreign else 0.0, 2)
     rate, minimum = C.COURTAGE[market]
     courtage = max(minimum, gross_local * rate) * fx
-    fx_fee = gross_local * fx * C.FX_FEE if C.MARKETS[market]["currency"] != "SEK" else 0.0
+    fx_fee = gross_local * fx * C.FX_FEE if foreign else 0.0
     return round(courtage, 2), round(fx_fee, 2)
 
 
@@ -108,25 +115,45 @@ def value(pos: dict, prices: dict, fx: dict) -> float:
     return sum(p["qty"] * prices.get(t, p["avg_local"]) * fx_rate(p["currency"], fx) for t, p in pos.items())
 
 
-def add_order(ticker, side, qty, reason, amount=""):
+def add_order(ticker, side, qty, reason, amount="", note=""):
     """qty = antal (aktier, certifikat, kontrakt). För köp av certifikat/minis anges amount (SEK) och qty=0."""
     o = {"id": uuid.uuid4().hex[:8], "created": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"),
          "ticker": ticker, "side": side, "qty": qty, "amount": amount, "reason": reason, "status": "väntar",
-         "filled": "", "note": ""}
+         "filled": "", "note": note}
     _append(ORDERS, ORDER_COLS, o)
     return o
 
 
-def fill_pending(prices: dict[str, float], fx: dict) -> list[dict]:
+def cancel_orders(ids, note) -> int:
+    """Makulerar väntande order (t.ex. ett villkorat köp vars tid gått ut). Ger antalet."""
+    rows, n = orders(), 0
+    for o in rows:
+        if o["id"] in ids and o["status"] == "väntar":
+            o.update(status="makulerad", note=note)
+            n += 1
+    if n:
+        _write(ORDERS, ORDER_COLS, rows)
+    return n
+
+
+def fill_pending(prices: dict[str, float], fx: dict, hold=()) -> list[dict]:
     """Fyller väntande ordrar på denna körnings kurs (nästa cykel efter beslutet), med slippage.
     Ordrar i en stängd marknad väntar kvar till nästa tick då den är öppen.
-    prices innehåller både aktier (lokal valuta) och derivat (SEK per enhet)."""
+    prices innehåller både aktier (lokal valuta) och derivat (SEK per enhet).
+    `hold`: villkorade köp vars villkor inte är uppfyllda än (bot/conds.py). De väntar kvar."""
     rows = orders()
     filled = []
     now = datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")
     reg = I.load()
+    broker = B.live()
     for o in rows:
         if o["status"] != "väntar":
+            continue
+        if broker:                                    # riktigt konto: bara ett verkligt avslut bokförs (fill_real)
+            o["note"] = approval_note(broker)
+            continue
+        if o["id"] in hold:
+            o["note"] = "väntar på villkor"           # samma text som conds.HELD
             continue
         spec = reg.get(o["ticker"])
         kind = spec["kind"] if spec else "stock"
@@ -186,6 +213,49 @@ def fill_pending(prices: dict[str, float], fx: dict) -> list[dict]:
         filled.append(t)
     _write(ORDERS, ORDER_COLS, rows)
     return filled
+
+
+def approval_note(broker: str) -> str:
+    return f"väntar på godkännande hos {broker}"
+
+
+def fill_real(order_id: str, price: float, fx: dict, qty: int | None = None, courtage: float | None = None) -> dict:
+    """Bokför ett verkligt avslut hos mäklaren för en väntande order: kursen som faktiskt gällde, utan slippage.
+    `qty` om bara en del gick igenom, `courtage` i SEK om det är känt (annars räknas det ur botens prislista)."""
+    rows = orders()
+    o = next((r for r in rows if r["id"] == order_id and r["status"] == "väntar"), None)
+    if o is None:
+        raise ValueError("hittade ingen väntande order med det id:t")
+    if I.load().get(o["ticker"]):
+        raise ValueError("bara aktier och börshandlade fonder kan bokföras som verkliga avslut")
+    qty = int(qty or o["qty"] or 0)
+    if qty <= 0 or price <= 0:
+        raise ValueError("antal och kurs måste vara större än noll")
+    mkt = C.market_of(o["ticker"])
+    cur = C.MARKETS[mkt]["currency"]
+    rate = fx_rate(cur, fx)
+    cash, pos = state()
+    price = round(float(price), 4)
+    gross = round(price * qty * rate, 2)
+    fee, fxfee = costs(mkt, price * qty, rate)
+    if courtage is not None:
+        fee = round(float(courtage), 2)
+    if o["side"] == "KÖP":
+        cash_after = cash - gross - fee - fxfee
+    else:
+        held = pos.get(o["ticker"], {}).get("qty", 0)
+        if held < qty:
+            raise ValueError(f"bokföringen äger bara {held}")
+        cash_after = cash + gross - fee - fxfee
+    now = datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")
+    t = {"ts": now, "order_id": o["id"], "ticker": o["ticker"], "kind": "stock", "market": mkt, "side": o["side"],
+         "qty": qty, "price": price, "currency": cur, "fx": round(rate, 4), "gross_sek": gross,
+         "courtage_sek": fee, "fx_fee_sek": fxfee, "cash_after": round(cash_after, 2),
+         "avanza": I.describe_stock(o["ticker"], o["side"], qty, price, cur), "reason": o["reason"]}
+    _append(TRADES, TRADE_COLS, t)
+    o.update(status="fylld", filled=now, note=f"verkligt avslut hos {B.live() or 'mäklaren'}", qty=qty)
+    _write(ORDERS, ORDER_COLS, rows)
+    return t
 
 
 def snapshot(prices, fx, bench_se, bench_us):

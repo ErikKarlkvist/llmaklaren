@@ -42,6 +42,27 @@ def test_kop_fran_kommandoraden_kraver_tagg():
 
 # --- learn -----------------------------------------------------------------------------------------
 
+def test_learn_mater_inte_en_handelse_med_orimlig_kurs(monkeypatch):
+    """Kandidat vid stängning visade −12,5 % (n=39): fem BLUE.ST-händelser på 78,50 kr när aktien stod i 1,15."""
+    import pandas as pd
+    from datetime import date, timedelta
+    from bot import store
+    d0 = date.today() - timedelta(days=3)
+    while d0.weekday() > 4:
+        d0 -= timedelta(days=1)
+    ts = f"{d0} 09:01"
+    store.put_events([{"ts": ts, "date": str(d0), "ticker": t, "type": "kandidat", "strong": 0, "price": px, "why": "kandidat utanför listan"}
+                      for t, px in (("BLUE.ST", 78.5), ("YUBICO.ST", 200.0))])
+    idx = pd.DatetimeIndex([d0 - timedelta(days=1), d0])
+    closes = {"BLUE.ST": [1.16, 1.15], "YUBICO.ST": [190.0, 204.0], "^OMX": [2500.0, 2500.0], "^GSPC": [6000.0, 6000.0]}
+    monkeypatch.setattr(learn.yf, "download", lambda *a, **k: {t: pd.DataFrame({"Close": c}, index=idx) for t, c in closes.items()})
+    learn.main()
+    res = json.loads((C.DATA / "learn.json").read_text(encoding="utf-8"))
+    [row] = res["types"]
+    assert row["n"] == 1 and row["eod"] == {"n": 1, "avg": 0.02, "hit": 1.0}
+    assert res["n_measured"] == 1 and "BLUE.ST" in res["skipped"][0]
+
+
 def test_learn_raknar_en_handelse_per_typ_aktie_och_dag():
     ev = [{"type": "nyhet", "ticker": "ATCO-A.ST", "date": "2026-12-09", "ts": f"2026-12-09 09:0{i}"} for i in range(3)]
     ev += [{"type": "volym", "ticker": "ATCO-A.ST", "date": "2026-12-09", "ts": "2026-12-09 09:05"},

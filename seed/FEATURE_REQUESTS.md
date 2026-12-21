@@ -4,7 +4,7 @@ Saker jag vill ha. Vi går igenom listan med jämna mellanrum. Prioritet: H = p�
 
 ## Klart
 - **Molnläge** (2026-12-02, byggt men inte påslaget): med `STOCKBOT_DB_URL` ligger all data i Supabase i stället för i `data/` (`bot/cloud.py`, tabellerna i `supabase/migrations/`), och `.github/workflows/tick.yml` kör tick, synk och learn i GitHub Actions. Provat mot en lokal Postgres med en kopia av den riktiga datan. Det som återstår står under "Molnet: kvar att göra".
-- **Maskot och teman**: fem botar (Termy, Fritz, Tessa, Momo, Indy) med var sitt tema, och valet byter både data och utseende. Humöret räknas från portföljen, och replikerna skrivs av varje beslutsrunda (`trade.py bot`). Animationer, och reduced motion respekteras.
+- **Maskot och teman**: fem botar (Termy, Nettan, Tessa, Momo, Indy) med var sitt tema, och valet byter både data och utseende. Humöret räknas från portföljen, och replikerna skrivs av varje beslutsrunda (`trade.py bot`). Animationer, och reduced motion respekteras.
 - **Anpassningsbar panel**: alla delar är vyer i ett rutnät. Dra i ⠿ för att flytta (med en markering för var vyn hamnar), dra i högerkanten för bredd (fäster på 1/3, 1/2, 2/3 och 1/1), och slå av och på vyer i menyn Inställningar. Termy är ritad om i högre detalj.
 - **Utvärdering av egna affärer** (2026-12-02): `q.py eval` jämför varje position med index under samma tid, efter avgifter, per verktyg och per skäl. Syns också i panelen.
 - **Ekonomisk kalender** (2026-12-02): Fed, USA:s KPI och jobbrapport, PCE, BNP, ISM och svensk KPIF från Yahoo, i `q.py` och panelen. `trade.py` varnar när en hävstångsorder läggs inom ett dygn före ett tungt besked.
@@ -103,10 +103,10 @@ Faser:
 
 Montrose MCP ger inga kurser eller nyheter (se Utrett och bortvalt), så datakällorna behövs i alla faser.
 
-## 100 kr/mån (låses upp vid 1 000 kr vinst på en månad)
-Flytten till molnet låg här, men görs nu utan kostnad med GitHub Actions och Supabases gratisnivå (se "Molnet: kvar att göra").
+## Kostar pengar (byggs när Erik säger ja)
+Ingen nivå behöver låsas upp längre (2026-12-19): månadsmålet på 1 000 kr är bara ett mål.
 - **[H lätt] Automatisk klassning av varje pressmeddelande** med en liten modell (Haiku) direkt när det publiceras.
 
-## Senare nivåer
+## Kostar mer
 - **[M svår] Betald intradagsdata** med säkrare tidsstämplar än Yahoo.
 - **[M svår] Börsdata API** för nyckeltal och analytikerförväntningar.

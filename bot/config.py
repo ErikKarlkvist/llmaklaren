@@ -83,7 +83,7 @@ for _name in ("STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md"):
 TZ = ZoneInfo("Europe/Stockholm")       # bokföringens klocka
 
 START_CASH = 10_000.0                   # SEK
-MONTHLY_GOAL = 1_000.0                  # kr vinst per månad låser upp 100 kr/mån-nivån
+MONTHLY_GOAL = 1_000.0                  # målet: kr vinst på en kalendermånad. Låser inte upp något (2026-12-19)
 
 # Marknader. Tiderna är lokal tid på respektive börs (kontinuerlig handel).
 MARKETS = {
@@ -99,12 +99,13 @@ COURTAGE = {"SE": (0.0025, 1.0), "US": (0.0025, 1.0)}   # (andel, minimum i loka
 FX_FEE = 0.0025
 SLIPPAGE = 0.0005                       # 0,05 % mot oss på varje fyllning
 
-# Riskregler
-MAX_POSITION_PCT = 0.25                 # aktier
+# Riktmärken för storlek. Sedan 2026-12-19 (med Erik) är de inga spärrar: boten väljer själv, och trade.py varnar
+# bara när ett riktmärke passeras och visar botens eget facit för verktyget, skälet och aktien. Kassan är gränsen.
+BIG_POSITION_PCT = 0.25                 # en aktiepost över så stor andel av portföljen ger en varning
 MAX_DERIV_PCT = 0.15                    # per certifikat, mini future eller optionsposition på index (insatt belopp)
 MAX_DERIV_PCT_STOCK = 0.10              # samma på en enskild aktie, som kan gapa förbi stoppen (TSLA-minin 7/12, med Erik 11/12)
 MAX_DERIV_TOTAL = 0.40                  # alla derivat tillsammans
-MAX_BUYS_PER_WEEK = 20                  # inget tak på antal innehav (borttaget 2026-12-10): storlek per post och kassan räcker
+MAX_BUYS_PER_WEEK = 20                  # fler köp än så på en vecka ger en varning om avgifterna
 STOP_LOSS_PCT = 0.04                    # aktier, från inköpspris
 STOP_LOSS_DERIV = 0.20                  # certifikat och minis, från inköpskurs. Optioner har ingen stopp (max förlust = premien)
 # Vinstskydd (bot/exits.py, överenskommet med Erik 2026-12-09): när en post som mest varit uppe så här mycket från
@@ -114,7 +115,7 @@ TRAIL_START_DERIV = 0.10                # certifikat och minis
 TRAIL_KEEP = 0.5
 
 # Insats per skäl efter hur skälet har gått hittills (bot/review.py, `q.py eval`). Andel av portföljen för en ny
-# aktiepost, alltid inom riskreglerna ovan. Nivå 1 är start. Upp när skälet slår index, ned när det inte gör det.
+# aktiepost: en riktlinje i strategin, ingen spärr i trade.py. Nivå 1 är start. Upp när skälet slår index, ned när det inte gör det.
 SIZE_LEVELS = {0: 0.075, 1: 0.15, 2: 0.20, 3: 0.25}
 SIZE_MIN_N = {2: 3, 3: 6}               # mätta positioner som krävs för nivå 2 och 3 (och 3 för att sänkas till 0)
 SIZE_BEAT_UP, SIZE_BEAT_DOWN = 0.6, 0.4 # andel som slog index: minst så för att gå upp, under så för att gå ned
@@ -129,6 +130,8 @@ TRIG_INSIDER_KR = 500_000               # insynsköp (FI) större än så, omrä
 INSIDER_FX = {"EUR": "EURSEK=X", "GBP": "GBPSEK=X", "NOK": "NOKSEK=X", "DKK": "DKKSEK=X", "CHF": "CHFSEK=X"}  # insynsposter i andra valutor
 INSIDER_PRICE_BAND = 0.15               # insynspriset i SEK måste ligga så nära aktiens kurs, annars "osäker" (fel bolag, räntepapper, skräp)
 INSIDER_PROGRAM_MIN = 3                 # så många personer som köper samma dag till exakt samma pris: trolig programtilldelning
+SEC_BUY_MIN_USD = 100_000                           # insynsköp i USA (Form 4, kod P) över så mycket: trigger (bot/sec.py)
+REDDIT_MIN, REDDIT_RATIO = 20, 3.0                  # så många omnämnanden på ett dygn, och så många gånger dygnet innan: trigger (bot/reddit.py)
 INSIDER_CLUSTER_MIN, INSIDER_CLUSTER_DAYS = 3, 7   # så många personer med nettoköp i samma bolag inom så många dagar: kluster
 
 # Starka triggers väcker en extra beslutsrunda mellan de schemalagda
@@ -180,6 +183,7 @@ WATCH_STALE_DAYS = 14                   # tillagd aktie utan händelser så län
 CAND_SLOTS = 10                         # platser per börs, så att den ena börsen inte tränger ut den andra
 CAND_REL_MOVE = 0.08                    # rörelse mot index som gör en obevakad aktie till en trigger
 CAND_VOLUME_RATIO = 2.0                 # och volym mot normalt så här långt in på dagen
+CAND_PRICE_BAND = 0.10                  # screenerns kurs får skilja så mycket från aktiens egna staplar, annars är den gammal eller fel
 CAND_AUTO_PER_DAY = 2                   # högst så många läggs på prov per dag (räknas av WATCH_MAX_CHANGES_PER_DAY)
 CAND_PROBATION_DAYS = 5                 # på prov utan händelser så länge föreslås för borttag
 
@@ -212,6 +216,7 @@ NEWS_FEEDS = {
     "Di": "https://www.di.se/rss",
     "Yahoo": "https://feeds.finance.yahoo.com/rss/2.0/headline?s=" + ",".join(WATCHLIST_US) + "&region=US&lang=en-US",
 }
+FI_INSIDER_SEARCH = "https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/Search"
 FI_INSIDER_URL = ("https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/Search"
                   "?SearchFunctionType=Insyn&Publiceringsdatum.From={date}&button=export")
 CAND_NEWS_TOP, CAND_NEWS_PER, CAND_NEWS_DAYS = 3, 3, 2   # rubriker för de främsta kandidaterna per börs, antal och ålder

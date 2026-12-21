@@ -24,6 +24,7 @@ jobs:
     timeout-minutes: 10
     env:
       STOCKBOT_DB_URL: ${{ secrets.STOCKBOT_DB_URL }}
+      STOCKBOT_SEC_UA: ${{ secrets.STOCKBOT_SEC_UA }}                # kontaktuppgift till SEC. Saknas den hämtas inget därifrån
       STOCKBOT_NO_WAKE: "1"         # extra rundor startas inte härifrån (ingen Claude på runnern)
       MODE: ${{ inputs.mode || 'sync' }}
     steps:

@@ -19,7 +19,7 @@ def test_termy_ligger_kvar_i_data_och_de_andra_i_egna_mappar(offline):
     L.add_order("BOL.ST", "KÖP", 5, "test")
     with B.use("fri"):
         L.add_order("ABB.ST", "KÖP", 3, "[övrigt] fri")
-        trade.note("Fritz första rad")
+        trade.note("Nettan första rad")
     trade.note("Termys rad")
     tick.main(force=True)
     assert (C.DATA / "orders.csv").exists() and (C.DATA / "trades.csv").exists()
@@ -29,7 +29,7 @@ def test_termy_ligger_kvar_i_data_och_de_andra_i_egna_mappar(offline):
     with B.use("fri"):
         _, fpos = L.state()
         assert set(fpos) == {"ABB.ST"}
-    assert "Fritz" not in (C.DATA / "journal.md").read_text(encoding="utf-8")
+    assert "Nettan" not in (C.DATA / "journal.md").read_text(encoding="utf-8")
     assert "Termys" not in (C.DATA / "bots" / "fri" / "journal.md").read_text(encoding="utf-8")
     assert len(L.equity_rows()) == 1                               # en värdering per tick och bot
     for b in ("fri", "tes", "momentum", "index"):
@@ -59,13 +59,16 @@ def test_botarna_far_sin_egen_startstrategi():
     assert C.STRATEGY.now() == main and (not main.exists() or "Tessa" not in main.read_text(encoding="utf-8"))
 
 
-def test_fritz_har_ingen_automatisk_stopp_men_termy_har(offline):
+def test_varken_fritz_eller_termy_har_automatisk_stopp_men_ett_eget_galler(offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     with B.use("fri"):
         L.add_order("BOL.ST", "KÖP", 5, "[övrigt] test")
     tick.main(force=True)
     offline["BOL.ST"] = 480.0 * 0.85                                # −15 %
+    tick.main(force=True)
+    assert not any(o["side"] == "SÄLJ" for o in L.orders())          # inget automatiskt sedan 2026-12-21
+    trade.exit_plan(["BOL", "--stopp", "10"])                       # Termy sätter ett eget: bara hans post säljs
     tick.main(force=True)
     assert any(o["reason"].startswith("Stopp") for o in L.orders())
     with B.use("fri"):
@@ -191,7 +194,7 @@ def test_andra_botar_ser_inte_termys_innehav_i_triggers():
 
 
 def test_nasta_koll_foljer_botens_eget_schema(offline, monkeypatch):
-    """Fritz och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
+    """Nettans och Tessas next_check räknades på Termys schema och hade redan passerat när panelen publicerades."""
     from datetime import datetime as real
 
     class Clock(real):
@@ -219,7 +222,7 @@ def test_botligan_i_data_json(offline):
         trade.bot(["Värde 10 000 kr.", "Plan: ingen affär.", "Väntar på läget."])
     report.main()
     d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
-    assert [b["id"] for b in d["bots"]] == B.ORDER
+    assert [b["id"] for b in d["bots"]] == [b for b in B.ORDER if not B.live(b)]     # den publika panelen: utan riktigt konto
     by = {b["id"]: b for b in d["bots"]}
     assert by["main"]["positions"][0]["ticker"] == "BOL.ST" and by["main"]["trades"] == 1
     assert by["fri"]["equity"] == pytest.approx(C.START_CASH) and by["fri"]["lines"][1] == "Plan: ingen affär."
@@ -307,7 +310,7 @@ def test_ticken_bokfor_termy_aven_med_en_annan_bot_i_miljon(offline, monkeypatch
         _, pos = L.state()
         assert pos["BOL.ST"]["qty"] == 5
     with B.use("fri"):
-        assert len(L.equity_rows()) == 1                            # Fritz bokförd en gång, inte två
+        assert len(L.equity_rows()) == 1                            # Nettan bokförd en gång, inte två
 
 
 def test_rundmarkoren_stoppar_glomt_bot(monkeypatch):
@@ -376,7 +379,7 @@ def test_sql_fel_ger_en_rad_och_inte_en_traceback(offline):
 
 
 def test_indexfonderna_gar_att_kopa_utanfor_listan(offline):
-    """XACT-OMXS30.ST har elva tecken före .ST, och spärrades av ett för snävt mönster (Fritz önskelista, V51)."""
+    """XACT-OMXS30.ST har elva tecken före .ST, och spärrades av ett för snävt mönster (Nettans önskelista, V51)."""
     offline["XACT-OMXS30.ST"] = 490.0
     offline["SPYM"] = 85.0
     tick.main(force=True)
@@ -385,3 +388,31 @@ def test_indexfonderna_gar_att_kopa_utanfor_listan(offline):
         trade.buy("XACT-OMXS30.ST", 2, "[övrigt] parkerar kassa i index")
         trade.buy("spym", 2, "[övrigt] parkerar kassa i index")
         assert {o["ticker"] for o in L.orders()} == {"XACT-OMXS30.ST", "SPYM"}
+
+
+def test_varje_llm_bot_har_sin_egen_veckoreflektion(offline):
+    """Nettan och Tessa skriver sin reflektion i sin egen mapp, och panelen visar den i deras vy (inte Termys)."""
+    from datetime import datetime
+    from bot import hours
+    tick.main(force=True)
+    (C.DATA / "REFLECTION.md").write_text("# Veckoreflektioner\n\n## Vecka 2026-V51\nTermys vecka.", encoding="utf-8")
+    d = C.DATA / "bots" / "fri"
+    d.mkdir(parents=True, exist_ok=True)
+    (d / "REFLECTION.md").write_text("# Veckoreflektioner\n\n## Vecka 2026-V51\nNettans vecka.", encoding="utf-8")
+    report.main()
+    data = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
+    assert "Termys vecka" in data["reflection_md"] and "Nettans vecka" in data["views"]["fri"]["reflection_md"]
+    assert "Termys vecka" not in data["views"]["fri"]["reflection_md"] and not data["views"]["tes"]["reflection_md"]
+
+
+def test_veckans_sista_runda_kanns_igen_for_nettan_och_tessa():
+    """Kommandot i prompterna: fredag kväll är nästa runda mer än 36 timmar bort, en tisdag är den inte."""
+    from datetime import datetime
+    from bot import hours
+    fre, tis = datetime(2026, 12, 18, 21, 5, tzinfo=C.TZ), datetime(2026, 12, 15, 17, 50, tzinfo=C.TZ)
+    for bot in ("fri", "tes"):
+        assert (hours.next_round(fre, rounds=B.rounds(bot)) - fre).total_seconds() / 3600 > 36
+        assert (hours.next_round(tis, rounds=B.rounds(bot)) - tis).total_seconds() / 3600 < 36
+    for f in ("docs/molnrunda-fri.md", "docs/molnrunda-tes.md"):
+        text = (C.ROOT / f).read_text(encoding="utf-8")
+        assert "Veckoreflektion" in text and "REFLECTION.md" in text

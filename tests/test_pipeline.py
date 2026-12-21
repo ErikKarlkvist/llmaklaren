@@ -5,6 +5,7 @@ import pytest
 
 import report
 import tick
+import trade
 from bot import config as C, ledger as L
 
 
@@ -24,6 +25,7 @@ def test_tick_satter_stopp(offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     tick.main(force=True)
+    trade.exit_plan(["BOL", "--stopp", "4"])                        # stoppet är botens eget val
     offline["BOL.ST"] = 480.0 * (1 - C.STOP_LOSS_PCT) - 1          # under stoppen
     tick.main(force=True)
     sells = [o for o in L.orders() if o["side"] == "SÄLJ"]
@@ -34,11 +36,12 @@ def test_report_bygger_allt_panelen_laser(offline):
     offline["BOL.ST"] = 480.0
     L.add_order("BOL.ST", "KÖP", 5, "test")
     tick.main(force=True)
+    trade.exit_plan(["BOL", "--stopp", "4"])
     report.main()
     d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
     for key in ["generated", "markets", "fx", "cash", "equity", "total_return", "day_return", "month", "month_pnl",
-                "goal", "tier", "bench_se", "bench_us", "fees_paid", "positions", "trades", "pending", "equity_series",
-                "triggers", "macro", "learn", "handover", "sources", "earnings", "shorts", "movers", "rules",
+                "goal", "bench_se", "bench_us", "fees_paid", "positions", "trades", "pending", "equity_series",
+                "triggers", "macro", "learn", "sources", "earnings", "shorts", "movers", "rules",
                 "strategy_md", "features_md", "reflection_md", "journal_md", "scripts", "bot", "tips", "talk"]:
         assert key in d, key
     [p] = d["positions"]
