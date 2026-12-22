@@ -4,6 +4,9 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-22
+- **Monty slutar bromsa sig själv för att Erik inte skulle hinna** (`docs/molnrunda-mon.md`, `seed/bots/mon/STRATEGY.md`, bestämt av Erik). Prompten och startstrategin sa på flera ställen att ett förslag genomförs timmar senare och till en annan kurs, så hon avstod eller krävde teser som tålde en dags väntan. Erik får en notis och lägger normalt ordern inom 5–10 minuter. Texten säger nu det, och att hon aldrig ska avstå eller krympa en affär av det skälet. Faktadelen i hennes egen strategi är rättad på samma sätt.
+
 ## 2026-12-21
 - **Botarna sätter sina egna regler** (`trade.py`, `tick.py`, `report.py`, `bot/bots.py`, alla fyra rundprompter, bestämt av Erik). Borta: Termys spärr mot att handla utanför bevakningslistan, Tessas automatiska stopp på 10 % (poster från före 2026-12-21 behåller det) och hennes gräns på en strategiändring i veckan, riktmärkena i OBS-raderna, och uppmaningarna i prompterna om få förslag och små derivat. Varje prompt säger nu att reglerna i botens strategi är dess egna och får ändras när utfallet säger det. Kvar är bara det som verktygen kräver: kassa, kurs, inga utfärdade optioner, och för Monty derivat och villkorade köp tills de går att bokföra mot ett riktigt konto.
 - **Monty får sätta kurslarm hos Montrose och städar dem själv** (`trade.py alarm`, `bot/bots.py`, `q.py`, `docs/molnrunda-mon.md`). En utgång blev ett säljförslag först i nästa runda, upp till tre timmar senare. Ett kurslarm ger Erik notisen direkt. `q.py --bot mon` påminner med en rad som börjar med STÄDA när ett larm gäller en aktie hon inte äger längre.
