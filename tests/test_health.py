@@ -92,3 +92,20 @@ def test_halsan_flaggar_en_tom_kalla_och_laget_sager_det(offline, capsys):
     assert "OBS datakällor som strular (q.py health):" in capsys.readouterr().out
     q.health()
     assert "! rapportdatum" in capsys.readouterr().out
+
+
+def test_en_runda_som_inte_skrev_i_dagboken_syns(offline):
+    """Den dagliga kontrollen ska se om en bots runda aldrig gick: varje runda skriver en dagboksrad."""
+    from datetime import datetime
+    from bot import bots as B
+    now = datetime(2026, 12, 15, 6, 0, tzinfo=C.TZ)                 # tisdag morgon: måndagen den 14 kontrolleras
+    with B.use("fri"):
+        C.bot_dir().mkdir(parents=True, exist_ok=True)
+        (C.bot_dir() / "journal.md").write_text("\n\n".join(
+            f"**2026-12-14 {t}** runda" for t in ("10:04", "13:20", "16:02", "17:01", "21:03")), encoding="utf-8")
+    rows = {r["bot"]: r for r in q.round_rows(now)}
+    assert rows["Nettan"]["day"] == "2026-12-14" and rows["Nettan"]["missing"] == ["19:00"]
+    assert len(rows["Termy"]["missing"]) == rows["Termy"]["expected"] == 6      # ingen dagbok alls
+    assert "Momo" not in rows                                                   # regelbotarna har inga rundor
+    monday = {r["bot"]: r for r in q.round_rows(datetime(2026, 12, 14, 6, 0, tzinfo=C.TZ))}
+    assert monday["Nettan"]["day"] == "2026-12-11"                              # över helgen: fredagen

@@ -135,11 +135,42 @@ def health_rows() -> list[dict]:
     return rows
 
 
+ROUND_WINDOW = 75        # minuter efter utsatt tid som en rundas dagboksrad får komma (rundan kan starta 25 min sent)
+
+
+def round_rows(now=None) -> list[dict]:
+    """Gick varje LLM-bots rundor senaste handelsdagen före idag? En runda räknas som körd när boten skrev i dagboken
+    inom ROUND_WINDOW minuter efter utsatt tid. Rundan skriver alltid en dagboksrad, så en tyst runda har inte gått."""
+    now = now or datetime.now(C.TZ)
+    day = now.date() - timedelta(days=1)
+    while not any(hours.is_trading_day(m, day) for m in C.MARKETS):
+        day -= timedelta(days=1)
+    out = []
+    for b in B.ORDER:
+        if b in B.RULE_BOTS:
+            continue
+        times = [datetime.combine(day, datetime.strptime(r, "%H:%M").time(), tzinfo=C.TZ) for r in (B.rounds(b) or C.SCHEDULED_ROUNDS)]
+        times = [t for t in times if hours.any_open(t) or hours.round_mode(t) == "morgon" and "08:50" in (B.rounds(b) or [])]
+        if day.month != now.month:                # dagboken roteras per månad: gårdagens rader ligger inte kvar
+            out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": [], "skipped": True})
+            continue
+        with B.use(b):
+            stamps = [datetime.strptime(e[2:18], "%Y-%m-%d %H:%M").replace(tzinfo=C.TZ) for e in journal_entries() if e[2:12] == day.isoformat()]
+        missing = [t.strftime("%H:%M") for t in times if not any(t <= s <= t + timedelta(minutes=ROUND_WINDOW) for s in stamps)]
+        out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": missing, "skipped": False})
+    return out
+
+
 def health():
     rows = health_rows()
     if not rows:
         print("Ingen tick har körts än.")
         return
+    rr = round_rows()
+    print(f"Rundor {rr[0]['day']} (senaste handelsdagen):")
+    for r in rr:
+        print(f"  {'!' if r['missing'] else ' '} {r['bot']:7} " + ("dagboken är roterad, går inte att kontrollera" if r["skipped"] else
+              f"{r['expected'] - len(r['missing'])} av {r['expected']} rundor" + (f" · saknas {', '.join(r['missing'])}" if r["missing"] else "")))
     print(f"Datakällor mot senaste tick {latest().get('ts')} (! = tomt, gammalt eller mest misslyckade anrop):")
     for r in rows:
         print(f"  {'!' if r['flag'] else ' '} {r['name']:18} senast {r['ts']:16} · {r['n']:>4} st" + (f" · {r['flag']}" if r["flag"] else ""))
