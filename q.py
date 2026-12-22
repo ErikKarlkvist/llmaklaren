@@ -14,6 +14,7 @@
   python q.py eval                 mina egna affärer mot index, per verktyg och skäl
   python q.py calendar [dagar]     tunga makrobesked framåt (Fed, KPI, jobbrapport, KPIF)
   python q.py options [TICKER]     optionsflödet i USA: put/call, volym och ovanliga kontrakt
+  python q.py nav [TICKER]         substansvärde och rabatt för investmentbolagen, med historik för ett bolag
   python q.py sql "SELECT ..."     egen fråga mot data/yolobot.db (skrivskyddad, max 50 rader)
   python q.py health               datakällorna: när varje källa senast gav data, och ! på det som är tomt eller gammalt
   python q.py bots                 botligan: alla botar från sin egen start, mot index under samma tid
@@ -29,7 +30,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, conds as CO, config as C, exits as EX, held as H, hours, instruments as I, ledger as L, macrocal as MC, optflow as OF, reddit as RD, review, sec as SEC, store, wake
+from bot import bots as B, cloud, conds as CO, config as C, exits as EX, held as H, hours, instruments as I, ledger as L, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, review, sec as SEC, store, wake
 
 MAX_TEXT = 4000
 MIN_TEXT = 300                          # kortare sparad text än så: hämta artikeln på nytt vid läsning
@@ -123,6 +124,8 @@ def health_rows() -> list[dict]:
             ("kalender", "econ.json", 26, lambda b: max(len(b.get("events", [])), 1), 1, ""),
             ("SEC", "sec.json", 3, lambda b: len(b.get("cik", {})), half_us, "bolag"),
             ("reddit", "reddit.json", 3, lambda b: len(b.get("tickers", {})), 1, ""),
+            ("substansvärde (MFN)", "nav.json", 14, lambda b: sum(1 for c in b.get("companies", {}).values() if c.get("points")),
+             len(NAV.COMPANIES) // 2, "bolag"),
             ("optionsflöde", "optflow.json", 26, lambda b: len(b.get("tickers", {})), half_us, "bolag"),
             ("kandidater", "candidates.json", 4, lambda b: len(b.get("candidates", [])), 1, "")):
         body, ts = doc(f)
@@ -293,6 +296,9 @@ def brief():
           if v["n"] >= C.REDDIT_MIN and v["ratio"] >= 1.5]
     if rd:
         out.append("Reddit senaste dygnet (omnämnanden, mot dygnet innan): " + " · ".join(rd[:6]))
+    nv = [f"{short(s['ticker'])} {s['nav']:g} kr ({NAV._f(s['then'])} %)" for s in NAV.recent()]
+    if nv:
+        out.append("Nytt substansvärde (kurs mot värdet då, q.py nav): " + " · ".join(nv[:6]))
     lj = json.loads((C.DATA / "learn.json").read_text(encoding="utf-8")) if (C.DATA / "learn.json").exists() else {}
     good = [t for t in lj.get("types", []) if (t.get("1d") or {}).get("n", 0) >= 5]
     if good:
@@ -397,6 +403,10 @@ def ticker(t, days=5):
     r = RD.load().get("tickers", {}).get(t)
     if r:
         print(f"  Reddit: {RD.text(r)}")
+    if NAV.find(t):
+        s = NAV.status(NAV.find(t), price=last_price(NAV.find(t)))
+        if s:
+            print(f"  {NAV.text(s)} (q.py nav {short(t)})")
 
 
 def eps_lines(t) -> list[str]:
@@ -701,6 +711,36 @@ def options(t=None):
     print("Volymen säger inte om någon köpte eller sålde kontraktet. En ledtråd, inget bevis.")
 
 
+def last_price(t):
+    """Senaste kursen ur ticken för en bevakad aktie, annars None."""
+    return next((s.get("last") for s in latest().get("signals", []) if s.get("ticker") == t), None)
+
+
+def nav(t=None):
+    """Substansvärde och rabatt. Utan ticker: alla bolag på en rad var. Med ticker: bolagets mätningar bakåt."""
+    block = NAV.load()
+    if not block.get("companies"):
+        print("Inga substansvärden hämtade än. Ticken hämtar dem från MFN var sjätte timme.")
+        return
+    if t:
+        key = NAV.find(t)
+        s = NAV.status(key, price=last_price(key), block=block) if key else {}
+        if not s:
+            print(f"Inget substansvärde för {t}. Bolag: " + " ".join(short(k) for k in NAV.COMPANIES))
+            return
+        print(f"{short(key)} {s['name']}: {NAV.text(s)}")
+        for p in [p for p in block["companies"][key]["points"] if p.get("disc") is not None][-24:]:
+            print(f"  {p['date']}  substans {p['nav']:>8g}  kurs {p['price']:>8.2f}  {NAV._f(p['disc']):>6} %")
+        print(f"Källa: {s['url']}")
+        return
+    print("Substansvärde per aktie ur bolagens egna pressmeddelanden (MFN). − är rabatt, + premie. Hämtat " + (block.get("ts") or "")[:16].replace("T", " "))
+    rows = [NAV.status(k, price=last_price(k), block=block) for k in NAV.COMPANIES]
+    for s in sorted((s for s in rows if s), key=lambda s: s["now"] if s["now"] is not None else s["then"]):
+        print(f"  {short(s['ticker']):7} {NAV.text(s)}")
+    print("Värdet är från datumet i parentes, kursen är dagens: efter en stor rörelse stämmer rabatten nu sämre.\n"
+          "Bolagen räknar olika, så jämför ett bolag med sin egen historik (q.py nav TICKER).")
+
+
 def talk():
     """Rundans senaste tankar och de senaste frågorna till boten med svar."""
     tj = C.bot_dir() / "talk.json"
@@ -776,6 +816,8 @@ if __name__ == "__main__":
         calendar(int(a[1]) if len(a) > 1 else 14)
     elif cmd == "options":
         options(a[1] if len(a) > 1 else None)
+    elif cmd == "nav":
+        nav(a[1] if len(a) > 1 else None)
     elif cmd == "journal":
         journal(int(a[1]) if len(a) > 1 else 5)
     elif cmd == "sql":

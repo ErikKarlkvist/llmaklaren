@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 
 from bot import config as C, data as D, edge as E, rotate, store, extras as X, hours, instruments as I, ledger as L, wake
-from bot import bots as B, cloud, conds as CO, discover, exits as EX, held as H, lock, macrocal as MC, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
+from bot import bots as B, cloud, conds as CO, discover, exits as EX, held as H, lock, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
 
 
 
@@ -266,6 +266,7 @@ def _run(force=False):
     triggers += safe(lambda: SEC.triggers(sec, held_und), [])
     reddit = safe(RD.mentions, {})                 # ApeWisdom, en gång i timmen
     triggers += safe(lambda: RD.triggers(reddit), [])
+    safe(NAV.refresh, {})                          # substansvärden ur MFN, var sjätte timme, ingen trigger
     # optionsflödet hämtas bara när USA är öppet (eller vid --force): annars är det gårdagens siffror en gång till
     optflow = safe(OF.flow, {}) if "US" in open_mkts or force else json.loads(OF.FLOW.read_text(encoding="utf-8")) if OF.FLOW.exists() else {}
     if "US" in open_mkts:

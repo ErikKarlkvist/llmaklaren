@@ -77,6 +77,7 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 .venv/bin/python q.py calendar 14           # tunga makrobesked framåt (! = Fed, KPI, jobbrapport, Riksbanken)
 .venv/bin/python q.py options NVDA          # optionsflödet i USA: put/call, volym mot egen median, ovanliga kontrakt
 .venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n
+.venv/bin/python q.py nav [INVE-B]           # substansvärde och rabatt för 14 investmentbolag. Med ticker: bolagets mätningar bakåt
 .venv/bin/python q.py talk                  # rundans tankar och frågorna till boten med svar
 .venv/bin/python q.py sql "SELECT ..."      # egen fråga, skrivskyddad, max 50 rader
 .venv/bin/python q.py health                # datakällorna: när varje källa senast gav data och hur mycket, med ! på det som är tomt, gammalt eller mest misslyckades
@@ -175,6 +176,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `bot/macrocal.py` | Ekonomisk kalender från Yahoo, två gånger per dag (`data/econ.json`). `trade.py` varnar för hävstång dygnet före ett tungt besked |
 | `bot/sec.py` | SEC EDGAR för USA-bolagen på listan, en gång i timmen (`data/sec.json`): nya 8-K blir triggertypen `sec`, köp på öppna marknaden i Form 4 över `SEC_BUY_MIN_USD` blir `insyn`. `q.py sec TICKER` listar dem och `q.py sec TICKER N` läser pressmeddelandet i en 8-K. Kontaktuppgiften i User-Agent läses från `STOCKBOT_SEC_UA` (GitHub-hemlighet) eller filen `~/.config/stockbot/sec_ua` (utanför repot, aldrig i kod eller data). Utan den görs inga anrop |
 | `bot/reddit.py` | Omnämnanden av USA-bolagen på Reddit, en gång i timmen, från ApeWisdoms öppna API utan nyckel (`data/reddit.json`): senaste dygnet mot dygnet innan. Triggertypen `uppmärksamhet` vid minst 20 omnämnanden och 3x dygnet innan (`REDDIT_*` i `bot/config.py`). Högst 5 sidor per timme, och det sparade används om tjänsten inte svarar |
+| `bot/nav.py` | Substansvärde per aktie och rabatt för svenska investmentbolag, var sjätte timme ur bolagens egna pressmeddelanden på MFN (`data/nav.json`, bolagen i `COMPANIES`). Varje mätning sparas med aktiens stängningskurs samma dag, så att rabatten går att följa över tid. Gemensam grunddata utan trigger. Ett tal som ligger orimligt mot kursen (`RATIO`) är felläst och kastas |
 | `bot/optflow.py` | Optionsflöde för USA-bolagen, en gång i timmen (`data/optflow.json`, dagssummor i databasen). Triggertypen `optioner` |
 | `bot/instruments.py` | Simulering av certifikat, mini futures och optioner, och Avanza-texter. Minis får paritet (1, 10, 100 …) så att en enhet kostar högst 200 kr, och `trade.py` avvisar direkt ett belopp som inte räcker till en enhet |
 | `bot/ledger.py` | Bokföring i SEK med courtage och växlingsavgift |

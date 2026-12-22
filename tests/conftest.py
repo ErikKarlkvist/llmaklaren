@@ -119,7 +119,7 @@ def offline(monkeypatch, open_markets):
         return out
 
     import tick
-    from bot import data as D, discover, edge as E, extras as X, macrocal as MC, optflow as OF, reddit as RD, sec as SEC
+    from bot import data as D, discover, edge as E, extras as X, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, sec as SEC
     monkeypatch.setattr(D, "fetch_bars", fetch_bars)
     monkeypatch.setattr(D, "fetch_news", lambda: [])
     monkeypatch.setattr(D, "fetch_ticker_news", lambda *a, **k: [])
@@ -137,6 +137,8 @@ def offline(monkeypatch, open_markets):
     monkeypatch.setattr(OF, "_chains", lambda ticker, today: [])
     monkeypatch.setattr(SEC, "agent", lambda: None)          # ingen kontaktuppgift till SEC i testerna
     monkeypatch.setattr(RD, "_page", lambda n: {"pages": 1, "results": []})
+    monkeypatch.setattr(NAV, "_items", lambda slug, limit: [])
+    monkeypatch.setattr(NAV, "_closes", lambda tickers: {})
     from bot import rulebots as RB                # Momos dagskurser: px["_closes"] = {ticker: [kurser]}
     monkeypatch.setattr(RB, "daily_closes", lambda tickers: {t: c for t, c in px.get("_closes", {}).items() if t in tickers})
     # learn.py startas annars i bakgrunden vid dagens första tick
