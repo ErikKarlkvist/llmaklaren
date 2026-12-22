@@ -559,10 +559,17 @@ def candidates():
     print(f"Kandidater {cd['ts']} (bevakar {len(C.WATCHLIST)} av max {C.WATCH_MAX}). Lägg till: trade.py watch add TICKER \"sökord\" \"motivering\"")
     cands = cd.get("candidates", [])
     con = store.connect()
+
+    def heads(ticker, days, per):
+        for n in con.execute("SELECT id, source, title FROM news WHERE ticker=? AND ts>=? "
+                             "ORDER BY ts DESC, CASE WHEN source='Yahoo' THEN 1 ELSE 0 END LIMIT ?", (ticker, since(days), per)):
+            print(f"      {n['id']} [{n['source']}] {cut(n['title'], 90)}")
     for c in [c for c in cands if "chg" not in c]:
         print(f"  {c.get('ticker') or '(ingen ticker)':12} {cut(c['name'], 30):30} {c['why']}")
         for p in c.get("people", []):           # vem som köpt: posterna ligger också i tabellen insider (q.py ticker)
             print(f"      {cut(p['who'], 90)} {p['kr']:,.0f} kr netto".replace(",", " "))
+        if c.get("ticker"):                     # orsaken bredvid köpet
+            heads(c["ticker"], C.CAND_INSIDER_NEWS_DAYS, C.CAND_INSIDER_NEWS_PER)
     for m in C.MARKETS:
         rows = [c for c in cands if "chg" in c and c["market"] == m]
         if not rows:
@@ -573,10 +580,7 @@ def candidates():
         for c in rows:
             print(f"  {c['ticker']:12} {cut(c['name'], 30):30} {c['why']} {pct(c.get('rel', c['chg']))} "
                   f"v{c['vol_ratio']:.1f}x oms {c['turnover_m']} M/dag")
-            for n in con.execute("SELECT id, source, title FROM news WHERE ticker=? AND ts>=? "
-                                 "ORDER BY ts DESC, CASE WHEN source='Yahoo' THEN 1 ELSE 0 END LIMIT ?",
-                                 (c["ticker"], since(C.CAND_NEWS_DAYS), C.CAND_NEWS_PER)):
-                print(f"      {n['id']} [{n['source']}] {cut(n['title'], 90)}")
+            heads(c["ticker"], C.CAND_NEWS_DAYS, C.CAND_NEWS_PER)
     for c in cd.get("stale", []):
         print(f"  inaktiv {c['ticker']}: {c['why']}")
 

@@ -180,7 +180,8 @@ def run(force=False, open_mkts=None, bench_chg=None) -> dict:
         if rows or m not in parts:      # ett tomt svar (Yahoo nere) skriver inte över det som fanns
             parts[m] = {"ts": now.isoformat(timespec="seconds"), "open": is_open, "rows": rows}
             fresh.append(m)
-    if force or _due(parts.get("insider"), TTL_CLOSED_H * 60, now):
+    insider_new = force or _due(parts.get("insider"), TTL_CLOSED_H * 60, now)
+    if insider_new:
         parts["insider"] = {"ts": now.isoformat(timespec="seconds"), "rows": insider_unwatched()}
     watched = W.current()
     cands, seen = [], set()
@@ -199,7 +200,7 @@ def run(force=False, open_mkts=None, bench_chg=None) -> dict:
         cands += sorted(best.values(), key=lambda r: -score(r))[:C.CAND_SLOTS]
     out = {"ts": now.strftime("%Y-%m-%d %H:%M"), "candidates": cands, "stale": stale_added(), "parts": parts}
     OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
-    return {**out, "fresh": fresh}
+    return {**out, "fresh": fresh, "insider_fresh": insider_new}
 
 
 def words_for(name: str, ticker: str) -> list[str]:
@@ -213,11 +214,16 @@ def words_for(name: str, ticker: str) -> list[str]:
 def headlines(disc: dict, nordic=()) -> int:
     """Rubriker för de främsta kandidaterna på de börser som just söktes om, sparade som nyheter på kandidatens
     ticker, så att `q.py candidates` visar varför en obevakad aktie rör sig och `q.py read` ger brödtexten.
-    Stockholm: också pressmeddelanden ur de nordiska flödena (`nordic`, redan hämtade) som nämner bolagsnamnet."""
+    Stockholm: också pressmeddelanden ur de nordiska flödena (`nordic`, redan hämtade) som nämner bolagsnamnet.
+    Insynskandidaterna får rubriker längre bakåt, eftersom orsaken till köpet (ett ras, ett besked) kommer före köpet."""
     from . import data as D, store
     items, cands = [], disc.get("candidates", [])
-    for m in disc.get("fresh", []):
-        for c in [c for c in cands if "chg" in c and c["market"] == m][:C.CAND_NEWS_TOP]:
+    groups = [(m, [c for c in cands if "chg" in c and c["market"] == m][:C.CAND_NEWS_TOP], C.CAND_NEWS_PER, C.CAND_NEWS_DAYS)
+              for m in disc.get("fresh", [])]
+    if disc.get("insider_fresh"):
+        groups.append(("SE", [c for c in cands if "chg" not in c], C.CAND_INSIDER_NEWS_PER, C.CAND_INSIDER_NEWS_DAYS))
+    for m, rows, per, days in groups:
+        for c in rows:
             found = []
             if m == "SE":
                 words = words_for(c["name"], c["ticker"])
@@ -225,14 +231,14 @@ def headlines(disc: dict, nordic=()) -> int:
                          and (D._has_word(words, n["title"].lower()) or D.mfn_slug(n["link"]) in words)]
                 try:
                     known = {n["link"] for n in found}
-                    found += [n for n in D.fetch_company_releases(words, C.CAND_NEWS_DAYS) if n["link"] not in known]
+                    found += [n for n in D.fetch_company_releases(words, days) if n["link"] not in known]
                 except Exception:
                     pass
             try:
-                found += D.fetch_ticker_news(c["ticker"], C.CAND_NEWS_DAYS)
+                found += D.fetch_ticker_news(c["ticker"], days)
             except Exception:
                 pass
-            items += [{**n, "ticker": c["ticker"]} for n in found[:C.CAND_NEWS_PER]]
+            items += [{**n, "ticker": c["ticker"]} for n in found[:per]]
     seen = store.seen_news(n["link"] for n in items)
     new = [n for n in items if n["link"] not in seen]
     store.put_news(datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), new)

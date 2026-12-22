@@ -1,6 +1,8 @@
 """Bevakningslistan som botarna själva bygger vidare på. Startlistan står i config (SEED_SE, SEED_US).
 Ändringar görs bara via `trade.py watch add|drop` och sparas i data/watchlist.json. Listan är gemensam: varje
-LLM-bot får lägga till, och `by` säger vem som gjorde det (utan `by`: Termy, som var ensam om listan förut)."""
+LLM-bot får lägga till, och `by` säger vem som gjorde det (utan `by`: Termy, som var ensam om listan förut).
+Varje LLM-bot har C.WATCH_SLOTS egna platser. Startlistan och de automatiska tilläggen är gemensamma: de tar ingen
+bots plats, och en bot som har platser kvar när listan är full byter ut en av dem."""
 import json
 from datetime import datetime
 
@@ -32,6 +34,18 @@ def changes_today(d, by: str | None = None) -> int:
     """Dagens ändringar. Med `by`: den botens egna plus de automatiska, så att en bot inte äter upp en annans kvot."""
     today = datetime.now(C.TZ).date().isoformat()
     return sum(1 for e in d["log"] if e["ts"][:10] == today and (by is None or e.get("auto") or e.get("by", "main") == by))
+
+
+def slots_used(d, by: str) -> int:
+    """Botens egna platser: det den själv lagt till. Det en annan bot bevakar syns för alla och kostar ingen plats."""
+    return sum(1 for v in d["added"].values() if not v.get("auto") and v.get("by", "main") == by)
+
+
+def shared(d, held=()) -> list[str]:
+    """Gemensamma aktier som går att byta ut när listan är full: först de på prov, sedan startlistans."""
+    auto = [t for t, v in d["added"].items() if v.get("auto")]
+    seed = [t for t in (*C.SEED_SE, *C.SEED_US) if t not in d["removed"]]
+    return [t for t in auto + seed if t not in held]
 
 
 def auto_today(d) -> int:
@@ -69,15 +83,19 @@ def check(t: str) -> dict:
     return {"market": mkt, "turnover": round(turnover), "last": float(hist["Close"].iloc[-1])}
 
 
-def add(t: str, words: list[str], reason: str, auto: bool = False, by: str = "main") -> str:
-    """`auto`: tillagd på prov av kandidatsökningen (bot/discover.py), inte av en beslutsrunda."""
+def add(t: str, words: list[str], reason: str, auto: bool = False, by: str = "main", held=()) -> str:
+    """`auto`: tillagd på prov av kandidatsökningen (bot/discover.py), inte av en beslutsrunda. `held`: det som någon
+    bot äger eller väntar på, så att förslagen på vad som kan bytas ut går att ta bort."""
     t = normalize(t)
     d = load()
     cur = current()
     if t in cur:
-        raise ValueError(f"{t} bevakas redan")
+        raise ValueError(f"{t} bevakas redan, och du ser samma data. Den tar ingen av dina platser")
+    if not auto and t not in C.SEED_SE and t not in C.SEED_US and slots_used(d, by) >= C.WATCH_SLOTS:
+        raise ValueError(f"dina {C.WATCH_SLOTS} platser är fulla. Ta bort en egen först med `trade.py watch drop`")
     if len(cur) >= C.WATCH_MAX:
-        raise ValueError(f"listan är full ({C.WATCH_MAX}). Ta bort något först med `trade.py watch drop`")
+        raise ValueError(f"listan är full ({C.WATCH_MAX}). Byt ut en gemensam aktie först med `trade.py watch drop`, "
+                         f"till exempel {', '.join(shared(d, held)[:8]) or 'ingen är ledig just nu'}")
     if changes_today(d, by) >= C.WATCH_MAX_CHANGES_PER_DAY:
         raise ValueError(f"redan {C.WATCH_MAX_CHANGES_PER_DAY} ändringar idag")
     who = {} if auto else {"by": by}

@@ -79,3 +79,34 @@ def test_marknad_fran_ticker():
     assert C.market_of("VOLV-B.ST") == "SE"
     assert C.market_of("NVDA") == "US"
     assert C.market_of("^OMX") == "SE" and C.market_of("^GSPC") == "US"
+
+
+def test_egna_platser_per_bot(monkeypatch):
+    """Fyra LLM-botar delar på listans 80. Gemensamma aktier och de på prov tar ingen bots plats."""
+    from bot import bots as B
+    assert C.WATCH_SLOTS * sum(b["kind"] == "llm" for b in B.BOTS.values()) == C.WATCH_MAX
+    monkeypatch.setattr(C, "WATCH_SLOTS", 2)
+    monkeypatch.setattr(C, "WATCH_MAX_CHANGES_PER_DAY", 99)
+    W.add("AAA", ["aaa"], "test", by="mon")
+    W.add("AUT", ["aut"], "på prov", auto=True)
+    W.add("BBB", ["bbb"], "test", by="mon")
+    assert W.slots_used(W.load(), "mon") == 2
+    with pytest.raises(ValueError, match="platser är fulla"):
+        W.add("CCC", ["ccc"], "test", by="mon")
+    W.add("CCC", ["ccc"], "test", by="fri")                         # en annans platser är orörda
+    W.drop("AAA", "test", held=set(), by="mon")
+    W.add("DDD", ["ddd"], "test", by="mon")
+    W.drop("COIN", "test", held=set(), by="mon")
+    W.add("COIN", ["coinbase"], "test", by="mon")                   # startlistan är gemensam, också för en full bot
+    assert W.slots_used(W.load(), "mon") == 2
+
+
+def test_full_lista_byter_ut_en_gemensam(monkeypatch):
+    monkeypatch.setattr(C, "WATCH_MAX", 51)
+    W.add("AUT", ["aut"], "på prov", auto=True)
+    with pytest.raises(ValueError, match="full.*AUT"):
+        W.add("SNDK", ["sandisk"], "test", by="mon")
+    assert "AUT" not in W.shared(W.load(), held={"AUT"})            # det någon äger föreslås inte
+    W.drop("AUT", "gav plats", held=set(), by="mon")
+    W.add("SNDK", ["sandisk"], "test", by="mon")
+    assert "SNDK" in W.current() and len(W.current()) == 51
