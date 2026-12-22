@@ -54,21 +54,33 @@ def test_strypt_yahoo_tappar_inte_analytikerna(yahoo):
     assert any(p.startswith("analytiker:") for p in HL.problems())
 
 
-def test_wikipedia_behaller_sidorna_som_inte_svarade(monkeypatch):
+def test_wikipedia_hamtas_i_sma_omgangar_och_slutar_nar_den_stryps(monkeypatch):
+    """Wikimedia svarade 429 efter ett tjugotal anrop i följd: 2 av 46 sidor kom in, och resten föll bort."""
     monkeypatch.setattr(E, "WIKI_PAUSE", 0)
-    calls = {"n": 0, "fail": False}
+    state = {"calls": 0, "limit": 99}
 
     class R:
+        def __init__(self, code):
+            self.status_code = code
+
         def json(self):
-            if calls["fail"]:
-                raise ValueError("strypt")
             return {"items": [{"views": 100}] * 29 + [{"views": 400}]}
-    monkeypatch.setattr(E.requests, "get", lambda *a, **k: R())
-    full = E.attention(force=True)
-    assert len(full) == len(E.WIKI)
-    calls["fail"] = True
-    assert E.attention(force=True) == full
-    assert any(p.startswith("wikipedia:") for p in HL.problems())
+
+    def get(*a, **k):
+        state["calls"] += 1
+        return R(429 if state["calls"] > state["limit"] else 200)
+    monkeypatch.setattr(E.requests, "get", get)
+    first = E.attention()
+    assert len(first) == E.WIKI_MAX == state["calls"] and not HL.problems()     # en liten omgång per körning
+    state.update(calls=0, limit=3)
+    second = E.attention()
+    assert len(second) == E.WIKI_MAX + 3 and state["calls"] == 4               # slutar vid första 429, behåller resten
+    state.update(calls=0, limit=99)
+    for _ in range(len(E.WIKI) // E.WIKI_MAX + 1):
+        done = E.attention()
+    assert len(done) == len(E.WIKI)
+    state["calls"] = 0
+    assert E.attention() == done and state["calls"] == 0                        # allt är hämtat för idag: inga anrop
 
 
 def test_halsan_flaggar_en_tom_kalla_och_laget_sager_det(offline, capsys):

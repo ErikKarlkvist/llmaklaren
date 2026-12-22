@@ -16,7 +16,7 @@ import yfinance as yf
 
 from . import config as C, health
 
-WIKI_PAUSE = 0.2          # sekunder mellan anropen till Wikimedia
+WIKI_PAUSE, WIKI_MAX = 0.5, 8      # sekunder mellan anropen till Wikimedia, och högst så många sidor per körning
 
 ANALYST = C.DATA / "analyst.json"
 ATTENTION = C.DATA / "attention.json"
@@ -124,35 +124,41 @@ def analyst(days=3, force=False):
 # --- uppmärksamhet -------------------------------------------------------------------------------------
 
 def attention(force=False):
-    """Gårdagens Wikipedia-visningar mot medianen för de 30 dagarna innan."""
-    if not force and _fresh(ATTENTION, 6):
-        return json.loads(ATTENTION.read_text(encoding="utf-8"))
+    """Gårdagens Wikipedia-visningar mot medianen för de 30 dagarna innan. Wikimedia släpper igenom ett tjugotal anrop
+    i minuten, och färre från GitHubs delade adresser: därför hämtas högst WIKI_MAX sidor per körning, de som saknar
+    gårdagens siffra, och en körning slutar vid första 429. Alla sidor är inne efter några tickar."""
     end = date.today() - timedelta(days=1)
     start = end - timedelta(days=31)
+    day = end.isoformat()
     try:
-        old = json.loads(ATTENTION.read_text(encoding="utf-8"))
+        out = json.loads(ATTENTION.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        old = {}
-    out, failed = {}, 0
-    for i, (t, page) in enumerate(WIKI.items()):
+        out = {}
+    out = {t: v for t, v in out.items() if t in WIKI}
+    todo = [t for t in WIKI if force or out.get(t, {}).get("day") != day][:None if force else WIKI_MAX]
+    tried = failed = 0
+    for i, t in enumerate(todo):
         if i:
-            time.sleep(WIKI_PAUSE)                # Wikimedia stryper en skur av anrop: då kom 2 av 46 sidor in
-        lang, art = page.split("/", 1)
+            time.sleep(WIKI_PAUSE)
+        lang, art = WIKI[t].split("/", 1)
         url = (f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/{lang}.wikipedia/all-access/user/"
                f"{requests.utils.quote(art, safe='')}/daily/{start:%Y%m%d}/{end:%Y%m%d}")
+        tried += 1
         try:
-            items = requests.get(url, headers={"User-Agent": "Yolobot paper-trading hobby script"}, timeout=10).json().get("items", [])
+            r = requests.get(url, headers={"User-Agent": "Yolobot paper-trading hobby script"}, timeout=10)
+            if getattr(r, "status_code", 200) == 429:             # strypt: resten tas i nästa körning
+                failed += 1
+                break
+            views = [x["views"] for x in r.json().get("items", [])]
         except Exception:
-            failed += 1
-            if t in old:
-                out[t] = old[t]
+            failed += 1                                           # det vi visste om sidan står kvar
             continue
-        views = [i["views"] for i in items]
         if len(views) < 10:
+            out[t] = {"yesterday": views[-1] if views else 0, "median30": 0, "ratio": 0, "day": day}
             continue
         base = statistics.median(views[:-1]) or 1
-        out[t] = {"yesterday": views[-1], "median30": base, "ratio": round(views[-1] / base, 2)}
-    ATTENTION.write_text(json.dumps(out, indent=1), encoding="utf-8")
-    if health.report("wikipedia", len(out), failed, len(WIKI)):
-        health.retry_soon(ATTENTION, 6)
-    return out
+        out[t] = {"yesterday": views[-1], "median30": base, "ratio": round(views[-1] / base, 2), "day": day}
+    if tried:
+        ATTENTION.write_text(json.dumps(out, indent=1), encoding="utf-8")
+        health.report("wikipedia", sum(v.get("day") == day for v in out.values()), failed, tried)
+    return {t: v for t, v in out.items() if v.get("day") == day}        # en gammal siffra ger ingen trigger

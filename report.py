@@ -65,7 +65,7 @@ SOURCES = [
     {"name": "ApeWisdom", "what": "Omnämnanden av USA-bolag på Reddit (r/wallstreetbets, r/stocks m.fl.) senaste dygnet och dygnet innan", "use": "Uppmärksamhetstrigger vid minst 20 omnämnanden och 3x dygnet innan",
      "freq": "En gång i timmen", "url": "https://apewisdom.io/api/", "note": "Tredje part, öppet API utan nyckel. Reddits eget API ger inte ut nycklar till nya appar.", "cache": "reddit.json"},
     {"name": "Wikimedia", "what": "Sidvisningar per bolag på engelska Wikipedia", "use": "Uppmärksamhetstrigger vid 3x normalt",
-     "freq": "Var 6:e timme", "url": "https://wikimedia.org/api/rest_v1/", "note": "Officiellt och gratis API.", "cache": "attention.json"},
+     "freq": "En gång per dag, åtta sidor per tick", "url": "https://wikimedia.org/api/rest_v1/", "note": "Officiellt och gratis API.", "cache": "attention.json"},
     {"name": "Mäklaravgifter", "what": "Courtage 0,25 % (min 1 kr eller 1 USD) och valutaväxling 0,25 %", "use": "Avgifter i bokföringen",
      "freq": "Manuellt", "url": None, "note": "Antagna avgifter i nivå med svenska nätmäklares lägsta courtageklass, inte kontrollerade mot någon mäklares prislista. Samma courtage antas för derivat.", "cache": None},
     {"name": "NYSE och Cboe", "what": "Helgdagar och halvdagar 2026–2027", "use": "Öppettider i bot/hours.py",

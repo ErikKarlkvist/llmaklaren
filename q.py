@@ -113,11 +113,12 @@ def health_rows() -> list[dict]:
                     con.execute("SELECT count(*) FROM insider WHERE published >= ?", (week,)).fetchone()[0], 96))
     rows.append(row("makro", con.execute("SELECT max(ts) FROM macro").fetchone()[0], len(d.get("macro", {})), 1))
     half_w, half_us = len(C.WATCHLIST) // 2, len(C.WATCHLIST_US) // 2
+    reported = HL._load()
     for name, f, limit, count, floor, what in (
             ("rapportdatum", "earnings.json", 26, len, half_w, "bolag"),
             ("rapportutfall", "eps.json", 26, len, half_w, "bolag"),
             ("analytiker", "analyst.json", 8, lambda b: max(len(b), 1), 1, ""),      # tomt är normalt: felen syns i health.json
-            ("wikipedia", "attention.json", 8, len, len(E.WIKI) // 2, "sidor"),
+            ("wikipedia", "attention.json", 26, len, len(E.WIKI) // 2, "sidor"),
             ("blankning (FI)", "shorts.json", 30, len, 1, ""),
             ("kalender", "econ.json", 26, lambda b: max(len(b.get("events", [])), 1), 1, ""),
             ("SEC", "sec.json", 3, lambda b: len(b.get("cik", {})), half_us, "bolag"),
@@ -125,6 +126,7 @@ def health_rows() -> list[dict]:
             ("optionsflöde", "optflow.json", 26, lambda b: len(b.get("tickers", {})), half_us, "bolag"),
             ("kandidater", "candidates.json", 4, lambda b: len(b.get("candidates", [])), 1, "")):
         body, ts = doc(f)
+        ts = max(filter(None, [ts, (reported.get(name) or {}).get("ts")]), default=None)   # en oförändrad fil behåller sin gamla tid
         rows.append(row(name, ts, count(body) if body is not None else 0, limit, floor, what))
     failing = {p.split(":")[0]: p.split(": ", 1)[1] for p in HL.problems()}
     for r in rows:
