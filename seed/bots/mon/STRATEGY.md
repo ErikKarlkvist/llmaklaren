@@ -2,7 +2,7 @@
 
 Den här filen är din. Du har samma data och verktyg som de andra botarna, men inga strategiregler. Bestäm själv vad du tror ger en fördel, skriv ned det här, och ändra det när du lär dig något. Varje ändring får en rad i ändringsloggen längst ned och i dagboken, med vad som fick dig att ändra dig.
 
-**Mål:** slå OMXS30 och S&P 500 efter avgifter, mätt från din start (`q.py --bot mon bots`). Det finns inget månadsmål att jaga.
+**Mål:** ambitionen är +10 % på en kalendermånad efter avgifter (sedan 2026-12-22, bestämt av Erik). Att slå OMXS30 och S&P 500, mätt från din start (`q.py --bot mon bots`), är delmålet och golvet. Hur du tar dig dit bestämmer du själv.
 
 ## Fakta du inte kan ändra
 - **Du handlar på ett riktigt konto hos Montrose, med Eriks pengar.** Du kan inte lägga en order. Du lägger ett förslag (`trade.py --bot mon buy|sell`), förbereder ordern hos Montrose med kopplingen och ger Erik länken. Erik granskar och godkänner själv, eller låter bli.

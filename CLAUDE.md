@@ -21,7 +21,7 @@ Sex botar tävlar mot varandra, var och en med en portfölj på 10 000 kr från 
 |---|---|---|---|---|
 | `main` | Termy | LLM | Vårt regelverk (`data/STRATEGY.md`), händelsestyrd med hävstång, stopp och vinstskydd bara där han själv sätter dem (sedan 2026-12-21) | Beslutsrundan (som förut) |
 | `fri` | Nettan | LLM | Helt eget omdöme, bara de hårda spärrarna, ingen automatisk stopp, skriver sin egen strategi | Egen molnrunda, `docs/molnrunda-fri.md` |
-| `mon` | Monty | LLM | Nettans upplägg utan hennes historik, mot Eriks riktiga konto hos Montrose. Bara aktier och börshandlade fonder | Egen runda med Montroses koppling, `docs/molnrunda-mon.md` |
+| `mon` | Monty | LLM | Nettans upplägg utan hennes historik, mot Eriks riktiga konto hos Montrose. Ambitionen är +10 % i månaden med index som delmål (sedan 2026-12-22). Bara aktier och börshandlade fonder | Egen runda med Montroses koppling, `docs/molnrunda-mon.md` |
 | `tes` | Tessa | LLM | Läser djupt, en tes per innehav, veckor till månader, stopp bara där hon själv sätter dem (sedan 2026-12-21) | Egen molnrunda en gång om dagen, `docs/molnrunda-tes.md` |
 | `momentum` | Momo | Regel | Topp 5 på 12-1 månader över 200-dagarssnittet, trendfilter per börs, månadsvis, stopp 15 % | Ticken (`bot/rulebots.py`) |
 | `index` | Indy | Regel | Köp och behåll XACT OMXS30 och SPYM 50/50: golvet efter avgifter | Ticken (`bot/rulebots.py`) |
