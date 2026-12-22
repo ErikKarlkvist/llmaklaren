@@ -8,12 +8,15 @@
 """
 import json
 import statistics
+import time
 from datetime import date, datetime, timedelta
 
 import requests
 import yfinance as yf
 
-from . import config as C
+from . import config as C, health
+
+WIKI_PAUSE = 0.2          # sekunder mellan anropen till Wikimedia
 
 ANALYST = C.DATA / "analyst.json"
 ATTENTION = C.DATA / "attention.json"
@@ -91,11 +94,19 @@ def analyst(days=3, force=False):
     if not force and _fresh(ANALYST, 6):
         return json.loads(ANALYST.read_text(encoding="utf-8"))
     since = datetime.now() - timedelta(days=days)
-    out = []
+    try:
+        old = json.loads(ANALYST.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = []
+    out, failed = [], 0
     for t in C.WATCHLIST_US:
         try:
             df = yf.Ticker(t).upgrades_downgrades
+            if df is None or df.empty:            # varje bevakat USA-bolag har en historik: tomt betyder att Yahoo inte svarade
+                raise ValueError("inget svar")
         except Exception:
+            failed += 1                           # Yahoo svarade inte: det vi visste om bolaget står kvar
+            out += [r for r in old if r["ticker"] == t and r["date"] >= since.strftime("%Y-%m-%d %H:%M")]
             continue
         if df is None or df.empty:
             continue
@@ -105,6 +116,8 @@ def analyst(days=3, force=False):
                         "target": float(r.get("currentPriceTarget") or 0), "prev_target": float(r.get("priorPriceTarget") or 0)})
     out.sort(key=lambda r: r["date"], reverse=True)
     ANALYST.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    if health.report("analytiker", len(out), failed, len(C.WATCHLIST_US)):
+        health.retry_soon(ANALYST, 6)
     return out
 
 
@@ -116,14 +129,23 @@ def attention(force=False):
         return json.loads(ATTENTION.read_text(encoding="utf-8"))
     end = date.today() - timedelta(days=1)
     start = end - timedelta(days=31)
-    out = {}
-    for t, page in WIKI.items():
+    try:
+        old = json.loads(ATTENTION.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    out, failed = {}, 0
+    for i, (t, page) in enumerate(WIKI.items()):
+        if i:
+            time.sleep(WIKI_PAUSE)                # Wikimedia stryper en skur av anrop: då kom 2 av 46 sidor in
         lang, art = page.split("/", 1)
         url = (f"https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/{lang}.wikipedia/all-access/user/"
                f"{requests.utils.quote(art, safe='')}/daily/{start:%Y%m%d}/{end:%Y%m%d}")
         try:
             items = requests.get(url, headers={"User-Agent": "Yolobot paper-trading hobby script"}, timeout=10).json().get("items", [])
         except Exception:
+            failed += 1
+            if t in old:
+                out[t] = old[t]
             continue
         views = [i["views"] for i in items]
         if len(views) < 10:
@@ -131,4 +153,6 @@ def attention(force=False):
         base = statistics.median(views[:-1]) or 1
         out[t] = {"yesterday": views[-1], "median30": base, "ratio": round(views[-1] / base, 2)}
     ATTENTION.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    if health.report("wikipedia", len(out), failed, len(WIKI)):
+        health.retry_soon(ATTENTION, 6)
     return out

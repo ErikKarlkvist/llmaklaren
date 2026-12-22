@@ -78,6 +78,7 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 .venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n
 .venv/bin/python q.py talk                  # rundans tankar och frågorna till boten med svar
 .venv/bin/python q.py sql "SELECT ..."      # egen fråga, skrivskyddad, max 50 rader
+.venv/bin/python q.py health                # datakällorna: när varje källa senast gav data och hur mycket, med ! på det som är tomt, gammalt eller mest misslyckades
 .venv/bin/python q.py bots                  # botligan: alla botar från sin egen start mot index
 .venv/bin/python q.py --bot fri             # samma läge för en annan bot (fri, mon, tes, momentum, index)
 ```
@@ -181,6 +182,7 @@ Under Heta tips finns rutan "💬 Fråga boten" med rundans tankar och Eriks fr�
 | `bot/exits.py` | Utgångar mellan rundorna (`data/exits.json`). Stopp och vinstskydd per post är botens eget val (`trade.py exit --stopp`, `--vinstskydd`), annars gäller botens grundregel i `bot/bots.py` (ingen LLM-bot har något automatiskt; Termys och Tessas poster från före `legacy_before` behåller de gamla). Vinstskydd som flyttar upp stoppet när en post varit uppe 4 % (derivat 10 %) och behåller halva toppvinsten (`TRAIL_*` i `bot/config.py`), mål per post och villkorad försäljning på underliggande nivå (`trade.py exit`). Säljskälen börjar med Vinstskydd, Mål eller Villkor |
 | `bot/conds.py` | Villkorade köp mellan rundorna (`data/conds.json`, per bot): ticken håller ordern tills villkoren på underliggande är uppfyllda och instrumentet går att handla, och makulerar den när sista dagen passerat |
 | `bot/lock.py` | Lås så att två tickar eller en tick och `trade.py` aldrig skriver order samtidigt |
+| `bot/health.py` | Datakällornas hälsa (`data/health.json`). Hämtarna för rapportdatum, analytiker och Wikipedia rapporterar hur många anrop som misslyckades, behåller det de visste om ett bolag som inte svarade och försöker igen efter en timme när mer än 30 % föll bort. `q.py health` visar alla källor, och `q.py` skriver en OBS-rad när någon strular. En ny datakälla ska in i `health_rows` i `q.py` |
 | `bot/held.py` | Innehaven per bot och hur en trigger ser ut för en viss bot (`view`): innehavstexten bara för ägaren |
 | `bot/bots.py` | Botarna: id, namn, strategi och riskregler per bot, `use()` och `--bot` |
 | `bot/rulebots.py` | Regelbotarna Momo och Indy, som ticken kör (tillståndet i `data/bots/<id>/rules.json`) |

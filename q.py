@@ -15,6 +15,7 @@
   python q.py calendar [dagar]     tunga makrobesked framåt (Fed, KPI, jobbrapport, KPIF)
   python q.py options [TICKER]     optionsflödet i USA: put/call, volym och ovanliga kontrakt
   python q.py sql "SELECT ..."     egen fråga mot data/yolobot.db (skrivskyddad, max 50 rader)
+  python q.py health               datakällorna: när varje källa senast gav data, och ! på det som är tomt eller gammalt
   python q.py bots                 botligan: alla botar från sin egen start, mot index under samma tid
 
   --bot ID väljer bot: main (Termy, standard), fri, mon, tes, momentum, index. Samma som STOCKBOT_PORTFOLIO.
@@ -69,6 +70,78 @@ def journal_entries():
 
 
 # --- brief ---------------------------------------------------------------------------------------------
+
+def health_rows() -> list[dict]:
+    """En rad per datakälla: senast, hur mycket, och `flag` med skälet när något är tomt, gammalt eller mest misslyckades.
+    Ålder mäts mot senaste tick, så att en helg inte ser ut som ett fel."""
+    from bot import edge as E, health as HL
+    d = latest()
+    tick_ts = d.get("ts")
+    if not tick_ts:
+        return []
+    ref = datetime.strptime(tick_ts, "%Y-%m-%d %H:%M")
+
+    def hours(ts):
+        try:
+            return (ref - datetime.fromisoformat(str(ts)[:16].replace("T", " "))).total_seconds() / 3600
+        except ValueError:
+            return None
+
+    def row(name, ts, n, limit, floor=1, what=""):
+        age = hours(ts) if ts else None
+        flag = ("tomt" if not n else f"bara {n} {what}".strip() if n < floor else
+                "ingen tid" if age is None else f"{age:.0f} h gammal" if age > limit else "")
+        return {"name": name, "ts": str(ts or "–")[:16].replace("T", " "), "n": n, "flag": flag}
+
+    def doc(name):
+        p = C.DATA / name
+        try:
+            body = json.loads(p.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return None, None
+        return body, datetime.fromtimestamp(p.stat().st_mtime).strftime("%Y-%m-%d %H:%M")
+
+    con = store.connect()
+    week = (ref - timedelta(days=7)).strftime("%Y-%m-%d %H:%M")
+    rows = [row("kurser (Yahoo)", con.execute("SELECT max(ts) FROM signals").fetchone()[0], len(d.get("signals", [])), 1,
+                floor=len(C.WATCHLIST) // 2, what="aktier")]
+    news = {r[0]: (r[1], r[2]) for r in con.execute("SELECT source, max(ts), count(*) FROM news WHERE ts >= ? GROUP BY source", (week,))}
+    for src, limit in (("Yahoo", 6), ("MFN", 48), ("Di", 48), ("Cision", 96)):
+        ts, n = news.get(src, (None, 0))
+        rows.append(row(f"nyheter {src}", ts, n, limit))
+    rows.append(row("insyn (FI)", (con.execute("SELECT max(published) FROM insider").fetchone()[0] or "")[:16] or None,
+                    con.execute("SELECT count(*) FROM insider WHERE published >= ?", (week,)).fetchone()[0], 96))
+    rows.append(row("makro", con.execute("SELECT max(ts) FROM macro").fetchone()[0], len(d.get("macro", {})), 1))
+    half_w, half_us = len(C.WATCHLIST) // 2, len(C.WATCHLIST_US) // 2
+    for name, f, limit, count, floor, what in (
+            ("rapportdatum", "earnings.json", 26, len, half_w, "bolag"),
+            ("rapportutfall", "eps.json", 26, len, half_w, "bolag"),
+            ("analytiker", "analyst.json", 8, lambda b: max(len(b), 1), 1, ""),      # tomt är normalt: felen syns i health.json
+            ("wikipedia", "attention.json", 8, len, len(E.WIKI) // 2, "sidor"),
+            ("blankning (FI)", "shorts.json", 30, len, 1, ""),
+            ("kalender", "econ.json", 26, lambda b: max(len(b.get("events", [])), 1), 1, ""),
+            ("SEC", "sec.json", 3, lambda b: len(b.get("cik", {})), half_us, "bolag"),
+            ("reddit", "reddit.json", 3, lambda b: len(b.get("tickers", {})), 1, ""),
+            ("optionsflöde", "optflow.json", 26, lambda b: len(b.get("tickers", {})), half_us, "bolag"),
+            ("kandidater", "candidates.json", 4, lambda b: len(b.get("candidates", [])), 1, "")):
+        body, ts = doc(f)
+        rows.append(row(name, ts, count(body) if body is not None else 0, limit, floor, what))
+    failing = {p.split(":")[0]: p.split(": ", 1)[1] for p in HL.problems()}
+    for r in rows:
+        if r["name"] in failing:
+            r["flag"] = (r["flag"] + ", " if r["flag"] else "") + failing[r["name"]]
+    return rows
+
+
+def health():
+    rows = health_rows()
+    if not rows:
+        print("Ingen tick har körts än.")
+        return
+    print(f"Datakällor mot senaste tick {latest().get('ts')} (! = tomt, gammalt eller mest misslyckade anrop):")
+    for r in rows:
+        print(f"  {'!' if r['flag'] else ' '} {r['name']:18} senast {r['ts']:16} · {r['n']:>4} st" + (f" · {r['flag']}" if r["flag"] else ""))
+
 
 def brief():
     d = latest()
@@ -207,6 +280,12 @@ def brief():
         if asked:
             out.append('Frågor från Erik (svara med trade.py answer ID "svar"): '
                        + " · ".join(f"[{q['id']}] {cut(q['q'], 200)}" for q in asked))
+    try:
+        sick = [r["name"] for r in health_rows() if r["flag"]]
+    except Exception:
+        sick = []
+    if sick:
+        out.append("OBS datakällor som strular (q.py health): " + " · ".join(sick))
     if B.renewal_line():
         out.append(B.renewal_line())
     if B.live():
@@ -668,6 +747,8 @@ if __name__ == "__main__":
         journal(int(a[1]) if len(a) > 1 else 5)
     elif cmd == "sql":
         sql(a[1])
+    elif cmd == "health":
+        health()
     elif cmd == "bots":
         league()
     else:

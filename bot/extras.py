@@ -10,7 +10,7 @@ import requests
 import yfinance as yf
 from bs4 import BeautifulSoup
 
-from . import config as C
+from . import config as C, health
 
 EARNINGS = C.DATA / "earnings.json"
 SHORTS = C.DATA / "shorts.json"
@@ -50,16 +50,26 @@ def earnings(force=False) -> dict[str, str]:
     """Nästa (eller senaste) rapportdatum per ticker. Hämtas från Yahoo högst två gånger per dag."""
     if not force and _fresh(EARNINGS, 12):
         return json.loads(EARNINGS.read_text(encoding="utf-8"))
-    out = {}
+    try:
+        old = json.loads(EARNINGS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        old = {}
+    out, failed = {}, 0
     for t in C.WATCHLIST:
         try:
             cal = yf.Ticker(t).calendar
-            dates = cal.get("Earnings Date") if isinstance(cal, dict) else None
+            if not isinstance(cal, dict) or not cal:              # Yahoo svarade inte: inget besked, alltså ett fel
+                raise ValueError("inget svar")
+            dates = cal.get("Earnings Date")
             if dates:
                 out[t] = min(dates).isoformat()
         except Exception:
-            continue
+            failed += 1
+            if t in old:                                          # det vi visste förut gäller tills Yahoo svarar igen
+                out[t] = old[t]
     EARNINGS.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    if health.report("rapportdatum", len(out), failed, len(C.WATCHLIST)):
+        health.retry_soon(EARNINGS, 12)
     return out
 
 
