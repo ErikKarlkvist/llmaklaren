@@ -33,7 +33,8 @@ def test_svensk_ticker_utan_suffix():
 
 
 def test_redan_bevakad_och_illikvid():
-    with pytest.raises(ValueError, match="redan"):
+    assert "egen plats" in W.add("NVDA", ["nvidia"], "test")       # i startlistan: boten tar den på en egen plats
+    with pytest.raises(ValueError, match="redan av dig"):
         W.add("NVDA", ["nvidia"], "test")
     with pytest.raises(ValueError, match="illikvid"):
         W.add("ILLQ", ["illq"], "test")
@@ -96,8 +97,8 @@ def test_egna_platser_per_bot(monkeypatch):
     W.add("CCC", ["ccc"], "test", by="fri")                         # en annans platser är orörda
     W.drop("AAA", "test", held=set(), by="mon")
     W.add("DDD", ["ddd"], "test", by="mon")
-    W.drop("COIN", "test", held=set(), by="mon")
-    W.add("COIN", ["coinbase"], "test", by="mon")                   # startlistan är gemensam, också för en full bot
+    with pytest.raises(ValueError, match="platser är fulla"):       # också en aktie i startlistan tar en plats när man tar den
+        W.add("NVDA", ["nvidia"], "test", by="mon")
     assert W.slots_used(W.load(), "mon") == 2
 
 
@@ -110,3 +111,41 @@ def test_full_lista_byter_ut_en_gemensam(monkeypatch):
     W.drop("AUT", "gav plats", held=set(), by="mon")
     W.add("SNDK", ["sandisk"], "test", by="mon")
     assert "SNDK" in W.current() and len(W.current()) == 51
+
+
+def test_ingen_tar_bort_det_en_annan_bot_foljer():
+    """Boten nekades en aktie som redan bevakades, och nästa bot kunde sedan ta bort den för båda."""
+    W.add("AUT", ["aut"], "på prov", auto=True)
+    W.add("ZZZ", ["zzz"], "fris skäl", by="fri")
+    for t in ("AUT", "ABB.ST", "ZZZ"):
+        W.add(t, ["sökord"], "mons skäl", by="mon")
+    assert W.slots_used(W.load(), "mon") == 3 and W.slots_used(W.load(), "fri") == 1
+    for t in ("AUT", "ABB.ST"):
+        with pytest.raises(ValueError, match="annan förvaltare"):
+            W.drop(t, "test", held=set(), by="fri")
+        assert t not in W.shared(W.load())
+    W.drop("ZZZ", "klar", held={"ZZZ"}, by="fri")                   # lämnar sin plats, och mon tar över raden
+    z = W.load()["added"]["ZZZ"]
+    assert "ZZZ" in W.current() and (z["by"], z["reason"], z["words"]) == ("mon", "mons skäl", ["zzz"])
+    assert W.slots_used(W.load(), "mon") == 3 and W.slots_used(W.load(), "fri") == 0
+    W.drop("ABB.ST", "klar", held=set(), by="mon")                  # gemensam igen, och kvar på listan
+    assert "ABB.ST" in W.current() and "ABB.ST" in W.shared(W.load())
+    W.drop("ZZZ", "klar", held=set(), by="mon")
+    assert "ZZZ" not in W.current() and list(W.load()["follow"]) == ["AUT"]
+
+
+def test_ny_aktie_provas_innan_nagot_byts_ut(monkeypatch):
+    monkeypatch.setattr(C, "WATCH_MAX", 50)
+    with pytest.raises(ValueError, match="illikvid"):
+        W.add("ILLQ", ["illq"], "test")
+    with pytest.raises(ValueError, match="sökord"):
+        W.add("SNDK", ["ab"], "test")
+    monkeypatch.setattr(C, "WATCH_MAX_CHANGES_PER_DAY", 1)
+    with pytest.raises(ValueError, match="två ändringar"):
+        W.add("SNDK", ["sandisk"], "test")
+
+
+def test_gammal_fil_utan_by_och_follow():
+    C.WATCH_FILE.parent.mkdir(parents=True, exist_ok=True)
+    C.WATCH_FILE.write_text('{"added": {"OLD": {"words": ["old"], "added": "2026-12-01T10:00:00+01:00", "reason": "x"}}}', encoding="utf-8")
+    assert W.slots_used(W.load(), "main") == 1 and W.owners(W.load(), "OLD") == ["main"]

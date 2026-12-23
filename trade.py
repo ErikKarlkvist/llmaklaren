@@ -754,6 +754,9 @@ def watch(args):
         for t, v in d["added"].items():           # skälet bara för det egna och det automatiska
             mine = v.get("auto") or v.get("by", "main") == me
             print(f"  + {t} sedan {v['added'][:10]}" + (f": {v['reason'][:90]}" if mine else ""))
+        for t, bots in d["follow"].items():
+            if me in bots:
+                print(f"  = {t} på egen plats sedan {bots[me]['added'][:10]}: {bots[me]['reason'][:90]}")
         for t, v in d["removed"].items():
             print(f"  - {t} (startlistan) borttagen {v['date'][:10]}: {v['reason'][:80]}")
         print("Stockholm: " + " ".join(x.removesuffix(".ST") for x in se))
@@ -768,7 +771,7 @@ def watch(args):
         elif op == "drop" and len(args) >= 3:
             t = W.drop(args[1], args[2], H.anywhere(), by=me)
             note(f"BEVAKNING − {t}: {args[2]}")
-            print(f"Slutar bevaka {t}.")
+            print(f"Slutar bevaka {t}." if t not in W.current() else f"{t} tar inte längre någon av dina platser, men ligger kvar på listan.")
         else:
             sys.exit('Använd: trade.py watch add TICKER "sökord,sökord" "motivering" | watch drop TICKER "motivering"')
     except ValueError as ex:

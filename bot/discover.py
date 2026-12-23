@@ -137,7 +137,7 @@ def stale_added():
     out = []
     with store.connect() as db:
         for t, v in d["added"].items():
-            days = C.CAND_PROBATION_DAYS if v.get("auto") else C.WATCH_STALE_DAYS
+            days = C.CAND_PROBATION_DAYS if v.get("auto") and not W.owners(d, t) else C.WATCH_STALE_DAYS
             if (datetime.now(C.TZ) - datetime.fromisoformat(v["added"])).days < days:
                 continue
             since = (datetime.now(C.TZ) - timedelta(days=days)).date().isoformat()
@@ -205,8 +205,12 @@ def run(force=False, open_mkts=None, bench_chg=None) -> dict:
 
 def words_for(name: str, ticker: str) -> list[str]:
     """Sökord för nyhetsmatchning ur bolagsnamnet. Boten kan byta dem senare (watch drop och add)."""
-    w = re.sub(r"\(publ\)|\b(ab|publ|inc|corp|corporation|holdings?|group|plc|ltd|n\.?v|s\.?a|co|company|class [a-c]|ser\.? ?[a-d])\b|[().,]",
-               " ", name.lower())
+    low = re.sub(r"\btelefonaktiebolaget lm\b", "", name.lower())
+    full = " ".join(re.sub(r"\(publ\)|[().,]", " ", low).split())
+    if m := re.match(r"investment (?:ab|aktiebolaget) (.{3,})", full):      # Investment AB Latour: hela namnet, och Latour
+        return [full, m.group(1)]
+    w = re.sub(r"\(publ\)|\b(ab|aktiebolaget|aktiebolag|publ|inc|corp|corporation|holdings?|group|plc|ltd|n\.?v|s\.?a|co|company|class [a-c]|ser\.? ?[a-d])\b|[().,]",
+               " ", low)
     w = " ".join(w.split())
     return [w if len(w) >= 3 else ticker.split(".")[0].split("-")[0].lower()]
 
