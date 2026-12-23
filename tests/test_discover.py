@@ -167,6 +167,9 @@ def test_sokord_ur_bolagsnamnet():
     assert discover.words_for("Yubico AB", "YUBICO.ST") == ["yubico"]
     assert discover.words_for("Palo Alto Networks, Inc.", "PANW") == ["palo alto networks"]
     assert discover.words_for("AB", "ABC-B.ST") == ["abc"]
+    assert discover.words_for("Aktiebolaget SKF", "SKF-B.ST") == ["skf"]            # som FI skriver namnen
+    assert discover.words_for("Telefonaktiebolaget LM Ericsson", "ERIC-B.ST") == ["ericsson"]
+    assert discover.words_for("Investment AB Latour (publ)", "LATO-B.ST") == ["investment ab latour", "latour"]
 
 
 def test_pa_prov_utan_handelser_foreslas_for_borttag(yahoo):

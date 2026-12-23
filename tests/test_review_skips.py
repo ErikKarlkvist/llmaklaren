@@ -207,3 +207,15 @@ def test_hur_sent_kom_jag_in():
     assert ts["n"] == 3 and ts["late"]["n"] == 2 and ts["early"] == {"n": 1, "alpha": 0.01, "beat": 1, "measured": 1}
     assert ts["late"]["alpha"] == 0.005 and ts["share"] == 0.8
     assert review.timing_summary([_pos("UTANFOR.ST", "SE", 0.0)]) is None
+
+
+def test_skip_kraver_tagg_sa_att_skalet_inte_gissas():
+    """"Ingen rapport eller insyn bakom" räknades som insyn."""
+    import os
+    import subprocess
+    import sys
+    from bot import config as C
+    r = subprocess.run([sys.executable, str(C.ROOT / "trade.py"), "skip", "ASTS", "upp", "Ingen rapport eller insyn bakom"],
+                       capture_output=True, text=True, env={**os.environ})
+    assert r.returncode != 0 and "hakparentes" in r.stderr
+    assert review.reason_class("[rörelse] Ingen rapport eller insyn bakom") == "rörelse"

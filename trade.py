@@ -23,7 +23,7 @@
   python trade.py exit TICKER clear                                   tar bort postens egna utgångar (botens grundregel gäller)
   python trade.py status
   python trade.py note "rad till dagboken"
-  python trade.py skip TICKER upp|ned "motivering"                    jag avstod från en affär som reglerna nästan eller helt
+  python trade.py skip TICKER upp|ned "[tagg] motivering"             jag avstod från en affär som reglerna nästan eller helt
                                                                       tillät. Mäts efter tre handelsdagar i `q.py eval`
   python trade.py watch                                               bevakningslistan och senaste ändringar
   python trade.py watch add TICKER "sökord,sökord" "motivering"       börja bevaka (likviditet och storlek kontrolleras)
@@ -322,7 +322,7 @@ def skip(tk, direction, reason):
     håll och dag: första beslutet gäller."""
     d = SKIP_DIRS.get(direction.lower())
     if d is None:
-        sys.exit('Använd: trade.py skip TICKER upp|ned "motivering"')
+        sys.exit('Använd: trade.py skip TICKER upp|ned "[tagg] motivering"')
     tk = resolve_underlying(tk)
     prices, _ = latest()
     if tk not in prices:
@@ -673,7 +673,7 @@ def exit_plan(args):
 
 
 def need_tag(reason):
-    """Köp från kommandoraden måste börja med skälet som tagg, så att `q.py eval` mäter rätt skäl och rätt insatsnivå."""
+    """Köp och avstådda affärer (skip) från kommandoraden måste börja med skälet som tagg, så att `q.py eval` mäter rätt skäl och rätt insatsnivå."""
     m = review.TAG_RE.match(reason.lower())
     if not m or m.group(1) not in review.TAGS:
         sys.exit('Nej: börja motiveringen med skälet i hakparentes, t.ex. "[rapport] Q2 över förväntan, 3x volym". '
@@ -750,10 +750,13 @@ def watch(args):
         se = sorted(t for t in cur if C.market_of(t) == "SE")
         us = sorted(t for t in cur if C.market_of(t) == "US")
         print(f"Bevakar {len(cur)} av max {C.WATCH_MAX} ({len(se)} Stockholm, {len(us)} USA). "
-              f"Dina ändringar idag {W.changes_today(d, B.current())}/{C.WATCH_MAX_CHANGES_PER_DAY}.")
+              f"Dina egna platser {W.slots_used(d, me)}/{C.WATCH_SLOTS}. Dina ändringar idag {W.changes_today(d, B.current())}/{C.WATCH_MAX_CHANGES_PER_DAY}.")
         for t, v in d["added"].items():           # skälet bara för det egna och det automatiska
             mine = v.get("auto") or v.get("by", "main") == me
             print(f"  + {t} sedan {v['added'][:10]}" + (f": {v['reason'][:90]}" if mine else ""))
+        for t, bots in d["follow"].items():
+            if me in bots:
+                print(f"  = {t} på egen plats sedan {bots[me]['added'][:10]}: {bots[me]['reason'][:90]}")
         for t, v in d["removed"].items():
             print(f"  - {t} (startlistan) borttagen {v['date'][:10]}: {v['reason'][:80]}")
         print("Stockholm: " + " ".join(x.removesuffix(".ST") for x in se))
@@ -762,13 +765,13 @@ def watch(args):
     op = args[0]
     try:
         if op == "add" and len(args) >= 4:
-            r = W.add(args[1], args[2].split(","), args[3], by=me)
+            r = W.add(args[1], args[2].split(","), args[3], by=me, held=H.anywhere())
             note(f"BEVAKNING + {r}: {args[3]}")
             print(f"Bevakar nu {r}. Kurser, nyheter och insyn kommer från nästa tick.")
         elif op == "drop" and len(args) >= 3:
             t = W.drop(args[1], args[2], H.anywhere(), by=me)
             note(f"BEVAKNING − {t}: {args[2]}")
-            print(f"Slutar bevaka {t}.")
+            print(f"Slutar bevaka {t}." if t not in W.current() else f"{t} tar inte längre någon av dina platser, men ligger kvar på listan.")
         else:
             sys.exit('Använd: trade.py watch add TICKER "sökord,sökord" "motivering" | watch drop TICKER "motivering"')
     except ValueError as ex:
@@ -847,7 +850,7 @@ if __name__ == "__main__":
         elif cmd == "note":
             note(a[1])
         elif cmd == "skip":
-            skip(a[1], a[2], a[3])
+            skip(a[1], a[2], need_tag(a[3]))
         elif cmd == "bot":
             bot(a[1:])
         elif cmd == "tips":

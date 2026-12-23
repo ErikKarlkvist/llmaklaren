@@ -169,6 +169,25 @@ def test_kandidater_far_rubriker_som_gar_att_lasa(monkeypatch, capsys):
     assert "[Yahoo] MOD rubrik" in out
 
 
+def test_insynskandidat_far_orsaken_bredvid_kopet(monkeypatch, capsys):
+    """Hansa Biopharma: FDA-avslaget kom fyra dagar före ordförandens köp och syntes inte bland kandidaterna."""
+    asked = []
+    monkeypatch.setattr(D, "fetch_ticker_news", lambda t, days=2: [])
+
+    def mfn(words, days=2):
+        asked.append((words, days))
+        return [{"source": "MFN", "title": "Hansa Biopharma: FDA avslår", "link": "https://mfn.test/hansa", "published": ""}]
+    monkeypatch.setattr(D, "fetch_company_releases", mfn)
+    disc = {"ts": "2026-12-22 18:49", "fresh": [], "stale": [], "candidates": [
+        {"ticker": "HNSA.ST", "name": "Hansa Biopharma AB", "market": "SE", "why": "insynsköp 0.7 MSEK", "people": []}]}
+    assert discover.headlines(disc) == 0 and asked == []            # bara när insynen sökts om
+    assert discover.headlines({**disc, "insider_fresh": True}) == 1
+    assert asked == [(["hansa biopharma"], C.CAND_INSIDER_NEWS_DAYS)]
+    (C.DATA / "candidates.json").write_text(json.dumps(disc), encoding="utf-8")
+    q.candidates()
+    assert "[MFN] Hansa Biopharma: FDA avslår" in capsys.readouterr().out
+
+
 def test_read_hamtar_texten_nar_den_saknas(monkeypatch, capsys):
     store.put_news("2026-12-09 10:00", [{"source": "Yahoo", "ticker": "NVDA", "title": "Rubrik", "link": "https://y.test/a"}])
     nid = store.news_id("https://y.test/a")
