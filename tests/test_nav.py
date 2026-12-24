@@ -135,3 +135,114 @@ def test_ticken_hamtar_substansvarden_utan_trigger(offline, monkeypatch):
     assert json.loads(NAV.FILE.read_text(encoding="utf-8"))["companies"]["INDU-C.ST"]["points"][0]["nav"] == 513.0
     d = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))
     assert not [t for t in d["triggers"] if "ubstans" in json.dumps(t, ensure_ascii=False)]
+
+
+# Fynden från granskningen 2026-12-24
+
+def test_brutet_rakenskapsar_gissar_aldrig_ett_kalenderkvartal():
+    # Svolders år går september–augusti: "Delårsrapport I" slutar 30 november, inte 30 september
+    args = ("Svolders delårsrapport I 2025/2026", "Substansvärdet uppgick till 56,40 SEK per aktie.", date(2025, 12, 12))
+    assert NAV.parse(*args) == [("2025-09-30", 56.4)]                  # så läses ett bolag med kalenderår
+    assert NAV.parse(*args, quarters=False) == []
+    assert "SVOL-B.ST" in NAV.OWN_YEAR
+    # veckovärdet har datumet i rubriken och läses som förut
+    assert NAV.parse("Svolders substansvärde 2026-12-18: 64 SEK per aktie", "", date(2026, 12, 21), quarters=False) == [("2026-12-18", 64.0)]
+
+
+def test_manad_och_ar_i_lopande_text_ar_inget_matdatum():
+    # "i januari 2026" hör till en investering, inte till substansvärdet: bokslutet gäller 31 december
+    got = NAV.parse("Kinneviks bokslutskommuniké 2025",
+                    "Vi slutförde investeringen i januari 2026) Finansiell ställning ■ Substansvärde om 35,9 Mdkr (130kr per aktie)",
+                    date(2026, 2, 4))
+    assert got == [("2025-12-31", 130.0)]
+    # i rubriken gäller månad och år fortfarande
+    assert NAV.parse("Delårsrapport januari-september 2026", "Substansvärdet var 360,0 kr per aktie.", date(2026, 11, 5)) == [("2026-09-30", 360.0)]
+
+
+def test_arstal_limmas_inte_ihop_med_vardet():
+    assert NAV.parse("Rapport", "Substansvärde per aktie 30 september 2026 216 kr per aktie.", date(2026, 10, 20)) == [("2026-09-30", 216.0)]
+
+
+def test_andra_tal_per_aktie_i_samma_stycke_ar_inte_substansvardet():
+    pub, title = date(2026, 10, 20), "Delårsrapport januari - september 2026"
+    assert NAV.parse(title, "Substansvärdet steg 4 procent * Börskursen var 280 kronor per aktie", pub) == []
+    assert NAV.parse(title, "Substansvärdet steg 4 procent och börskursen var 280 kronor per aktie", pub) == []
+    assert NAV.parse(title, "Substansvärdet påverkades av utdelning på 150 kronor per aktie", pub) == []
+    assert NAV.parse(title, "Substansvärdet minskade från 230 kr per aktie till 216 kr per aktie", pub) == []
+    # listan med tankstreck: varje punkt läses för sig
+    assert NAV.parse(title, "– Substansvärde: 4,38 mdr SEK – Substansvärde per aktie: 34,20 SEK – Resultat per aktie: 1,20 SEK", pub) \
+        == [("2026-09-30", 34.2)]
+
+
+def test_dott_flode_syns_i_halsan_och_provas_igen_efter_en_timme(monkeypatch):
+    from bot import health
+    _feed(monkeypatch, [_item("30 november 2026", 513, "2026-12-01")], {"2026-11-30": 528.5})
+    now = datetime(2026, 12, 22, 20, 0, tzinfo=C.TZ)
+    NAV.refresh(now=now)
+    assert health.problems() == []
+
+    def broken(slug, limit):
+        raise RuntimeError("MFN svarar inte")
+    monkeypatch.setattr(NAV, "_items", broken)
+    b = NAV.refresh(force=True, now=now)
+    assert any(p.startswith("substansvärde (MFN): 1 av 1 anrop misslyckades") for p in health.problems())
+    assert b["companies"]["INDU-C.ST"]["points"][0]["nav"] == 513.0
+    calls = []
+    monkeypatch.setattr(NAV, "_items", lambda slug, limit: calls.append(slug) or [])
+    NAV.refresh(now=now.replace(hour=20, minute=30))                     # för tidigt
+    assert calls == []
+    NAV.refresh(now=now.replace(hour=21, minute=5))                      # en timme senare, inte sex
+    assert calls == ["industrivarden"]
+
+
+def test_dagens_matning_far_kurs_forst_nar_dagen_ar_stangd(monkeypatch):
+    _feed(monkeypatch, [_item("22 december 2026", 520, "2026-12-22")], {"2026-12-21": 538.0, "2026-12-22": 541.0})
+    b = NAV.refresh(force=True, now=datetime(2026, 12, 22, 11, 0, tzinfo=C.TZ))
+    assert "price" not in b["companies"]["INDU-C.ST"]["points"][0]       # dagens stapel är inte en stängning
+    assert NAV.status("INDU-C.ST") == {}
+    b = NAV.refresh(force=True, now=datetime(2026, 12, 23, 9, 0, tzinfo=C.TZ))
+    assert b["companies"]["INDU-C.ST"]["points"][0]["price"] == 541.0
+
+
+def test_matning_aldre_an_kurshistoriken_sparas_inte(monkeypatch):
+    _feed(monkeypatch, [_item("30 november 2026", 513, "2026-12-01"), _item("30 november 2020", 300, "2020-12-01")], {"2026-11-30": 528.5})
+    b = NAV.refresh(force=True)
+    assert [p["date"] for p in b["companies"]["INDU-C.ST"]["points"]] == ["2026-11-30"]
+
+
+def test_motsvarande_efter_ett_belopp_ar_vardet_men_efter_procent_en_forandring():
+    pub = date(2026, 4, 24)
+    assert NAV.parse("Flat Capitals delårsrapport januari-mars 2026",
+                     "Substansvärdet uppgick till 3 659 535 tSEK, motsvarande 7,35 SEK per aktie vilket innebär en minskning.", pub) \
+        == [("2026-03-31", 7.35)]
+    assert NAV.parse("Delårsrapport januari-mars 2026", "Under kvartalet ökade substansvärdet med 17 procent, motsvarande 74 kronor per aktie.", pub) == []
+    assert NAV.parse("Delårsrapport januari-mars 2026",
+                     "Nedskrivningen innebär en negativ påverkan på substansvärde om 226,4 MSEK, motsvarande cirka 0,30 SEK per aktie.", pub) == []
+
+
+def test_jamforelsedatum_i_parentes_ar_inte_matdatumet():
+    # Öresund: fjolårets värde och datum står i parentes mellan dagens datum och talet
+    got = NAV.parse("Investment AB Öresund: Delårsrapport 1 januari-30 september 2026",
+                    "Koncernens substansvärde uppgick den 30 september 2026 till 5.956 Mkr (5.284 Mkr den 31 december 2025) "
+                    "motsvarande 131 kronor per aktie[4], vilket är en ökning.", date(2026, 10, 9))
+    assert got == [("2026-09-30", 131.0)]
+    got = NAV.parse("Investment AB Öresund: Delårsrapport 1 januari-30 september 2026",
+                    "Delårsperioden 1 januari-30 september 2026 * Substansvärdet ökade med 15,6 procent och uppgick till 5.956 Mkr "
+                    "motsvarande 131 kronor per aktie", date(2026, 10, 9))
+    assert got == [("2026-09-30", 131.0)]
+
+
+def test_rattat_datum_samma_dag_tar_bort_den_felaktiga_punkten(monkeypatch):
+    # Svolder 2025-11-17: först "2025-10-14: 57 SEK", sedan samma dag "... ska vara per 2025-11-14"
+    wrong = {"title": "Svolders substansvärde 2025-10-14: 57 SEK per aktie", "text": "", "pub": "2025-11-17", "url": "https://mfn.se/a/fel"}
+    right = {"title": "Svolders substansvärde 2025-10-14: 57 SEK per aktie ska vara per 2025-11-14", "pub": "2025-11-17",
+             "text": "Svolders substansvärde 2025-11-14 uppgick till 57 SEK per aktie.", "url": "https://mfn.se/a/ratt"}
+    _feed(monkeypatch, [right, wrong], {"2025-10-14": 60.0, "2025-11-14": 58.0})
+    b = NAV.refresh(force=True)
+    assert [(p["date"], p["nav"]) for p in b["companies"]["INDU-C.ST"]["points"]] == [("2025-11-14", 57.0)]
+    # två mätningar i samma rapport (samma adress) står kvar även om värdet råkar vara lika
+    rep = {"title": "Delårsrapport januari - september 2026", "pub": "2026-11-03", "url": "https://mfn.se/a/rapport",
+           "text": "Substansvärdet uppgick till 216 kronor per aktie vid periodens utgång. Substansvärdet per den 2 november uppgick till 216 kronor per aktie."}
+    _feed(monkeypatch, [rep], {"2026-09-30": 202.0, "2026-11-02": 219.0})
+    b = NAV.refresh(force=True)
+    assert [p["date"] for p in b["companies"]["INDU-C.ST"]["points"]][-2:] == ["2026-09-30", "2026-11-02"]
