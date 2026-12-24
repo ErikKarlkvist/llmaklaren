@@ -186,6 +186,7 @@ NEWS_SUBJECT_WORDS = 5                  # bolaget måste stå bland rubrikens f�
 
 WATCH_FILE = DATA / "watchlist.json"
 WATCH_MAX = 80                          # aktier totalt (kostar Yahoo-anrop per tick)
+WATCH_SLOTS = 20                        # egna platser per LLM-bot (fyra botar delar på WATCH_MAX)
 WATCH_MAX_CHANGES_PER_DAY = 6           # tillägg + borttag per dag, så listan inte fladdrar
 WATCH_MIN_TURNOVER = {"SE": 20e6, "US": 50e6}   # snittomsättning per dag i lokal valuta (likviditet)
 WATCH_STALE_DAYS = 14                   # tillagd aktie utan händelser så länge föreslås för borttag
@@ -230,6 +231,7 @@ FI_INSIDER_SEARCH = "https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/S
 FI_INSIDER_URL = ("https://marknadssok.fi.se/publiceringsklient/sv-SE/Search/Search"
                   "?SearchFunctionType=Insyn&Publiceringsdatum.From={date}&button=export")
 CAND_NEWS_TOP, CAND_NEWS_PER, CAND_NEWS_DAYS = 3, 3, 2   # rubriker för de främsta kandidaterna per börs, antal och ålder
+CAND_INSIDER_NEWS_PER, CAND_INSIDER_NEWS_DAYS = 5, 14    # insynskandidater: orsaken till köpet är ofta äldre än köpet
 PREMARKET_TRIG = 0.03                   # förhandel i USA: så stor rörelse i ett innehavs underliggande blir en stark trigger
 USER_AGENT = "Mozilla/5.0 (stockbot paper-trading hobby script)"
 
