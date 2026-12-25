@@ -153,7 +153,9 @@ def round_rows(now=None) -> list[dict]:
         if b in B.RULE_BOTS:
             continue
         times = [datetime.combine(day, datetime.strptime(r, "%H:%M").time(), tzinfo=C.TZ) for r in (B.rounds(b) or C.SCHEDULED_ROUNDS)]
-        times = [t for t in times if hours.any_open(t) or hours.round_mode(t) == "morgon" and "08:50" in (B.rounds(b) or [])]
+        # en runda på stängningsminuten (19:00 en amerikansk halvdag) hittar börsen stängd och avslutas utan dagboksrad
+        times = [t for t in times if hours.any_open(t + timedelta(minutes=1))
+                 or hours.round_mode(t) == "morgon" and "08:50" in (B.rounds(b) or [])]
         if day.month != now.month:                # dagboken roteras per månad: gårdagens rader ligger inte kvar
             out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": [], "skipped": True})
             continue

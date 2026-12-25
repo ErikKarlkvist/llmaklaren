@@ -109,3 +109,16 @@ def test_en_runda_som_inte_skrev_i_dagboken_syns(offline):
     assert "Momo" not in rows                                                   # regelbotarna har inga rundor
     monday = {r["bot"]: r for r in q.round_rows(datetime(2026, 12, 14, 6, 0, tzinfo=C.TZ))}
     assert monday["Nettan"]["day"] == "2026-12-11"                              # över helgen: fredagen
+
+
+def test_runda_pa_stangningsminuten_en_halvdag_raknas_inte():
+    """Julafton 2026: Stockholm stängt, New York halvdag till 19:00. Nettans runda 19:00 hittar allt stängt."""
+    from datetime import datetime
+    from bot import bots as B
+    with B.use("fri"):
+        C.bot_dir().mkdir(parents=True, exist_ok=True)
+        (C.bot_dir() / "journal.md").write_text("\n\n".join(
+            f"**2026-12-24 {t}** runda" for t in ("16:03", "17:04")), encoding="utf-8")
+    rows = {r["bot"]: r for r in q.round_rows(datetime(2026, 12, 28, 6, 0, tzinfo=C.TZ))}
+    assert rows["Nettan"]["day"] == "2026-12-24"
+    assert rows["Nettan"]["missing"] == [] and rows["Nettan"]["expected"] == 2
