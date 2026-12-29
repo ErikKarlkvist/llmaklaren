@@ -125,6 +125,7 @@ SKIP_EDGE = 0.01                        # mer än så mot index åt rätt håll:
 # Signaltrösklar som väcker en granskning
 TRIG_REL_MOVE = 0.025                   # rörelse mot marknadens index
 TRIG_VOLUME_RATIO = 2.0                 # dagens volym mot normal volym vid samma tid
+FROZEN_MIN = 60                         # minuter sedan senaste stapelns start innan kurserna räknas som frusna (normalt högst ca 35)
 VOL_BAR_CAP = 5.0                       # en stapel räknas högst som 5x sin normala volym vid det klockslaget (blockaffärer)
 TRIG_INSIDER_KR = 500_000               # insynsköp (FI) större än så, omräknat till SEK
 INSIDER_FX = {"EUR": "EURSEK=X", "GBP": "GBPSEK=X", "NOK": "NOKSEK=X", "DKK": "DKKSEK=X", "CHF": "CHFSEK=X"}  # insynsposter i andra valutor

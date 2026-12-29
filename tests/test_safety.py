@@ -3,9 +3,12 @@ derivat i panelen, dubbla tickar och väckningar som aldrig startar."""
 import fcntl
 import json
 import stat
+from datetime import datetime
 
+import pandas as pd
 import pytest
 
+import q
 import report
 import tick
 from bot import config as C, data as D, instruments as I, ledger as L, lock, wake
@@ -34,6 +37,49 @@ def test_gardagens_kurs_loser_inte_ut_stopp_eller_trigger(offline):
     assert not [o for o in L.orders() if o["side"] == "SÄLJ"]
     latest = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))
     assert latest["triggers"] == []
+
+
+def test_frusna_kurser_fyller_inte_order_och_ger_varning(offline, capsys):
+    """23 december 2026 stannade Yahoos Stockholmskurser kl. 13 fast börsen var öppen. Staplarna här slutar 16:45."""
+    offline["BOL.ST"] = 480.0
+    offline["_clock"] = (18, 0)                                # 75 minuter sedan senaste stapeln
+    L.add_order("BOL.ST", "KÖP", 5, "test")
+    tick.main(force=True)
+    assert [o["status"] for o in L.orders()] == ["väntar"]
+    latest = json.loads((C.DATA / "latest.json").read_text(encoding="utf-8"))
+    assert latest["markets"]["SE"]["frozen"] == "16:45" and latest["triggers"] == []
+    capsys.readouterr()
+    q.brief()
+    assert "kurserna i Stockholm står stilla sedan ca 16:45" in capsys.readouterr().out
+    offline["_clock"] = (17, 0)                                # kurserna rör sig igen
+    tick.main(force=True)
+    assert L.state()[1]["BOL.ST"]["qty"] == 5
+    capsys.readouterr()
+    q.brief()
+    assert "står stilla" not in capsys.readouterr().out
+
+
+def test_frusna_kurser_loser_inte_ut_stopp(offline):
+    offline["BOL.ST"] = 480.0
+    L.add_order("BOL.ST", "KÖP", 5, "test")
+    tick.main(force=True)
+    offline["BOL.ST"] = 400.0
+    offline["_clock"] = (18, 0)
+    tick.main(force=True)
+    assert not [o for o in L.orders() if o["side"] == "SÄLJ"]
+
+
+def test_en_enskild_aktie_utan_avslut_ar_inte_en_frusen_bors():
+    now = datetime(2026, 12, 30, 14, 30, tzinfo=C.TZ)
+
+    def df(hh, mm):
+        return pd.DataFrame({"Close": [1.0]}, index=pd.DatetimeIndex([now.replace(hour=hh, minute=mm)]))
+    b = {"A.ST": df(14, 0), "B.ST": df(14, 0), "C.ST": df(11, 0), "AAPL": df(9, 0)}
+    assert D.frozen(b, set(b), ["SE"], now) == (set(), {})                       # New York är stängt och bedöms inte
+    b["B.ST"] = df(12, 45)
+    assert D.frozen(b, set(b), ["SE"], now) == ({"B.ST", "C.ST"}, {"SE": "12:45"})   # A.ST rör sig och får handlas
+    b = {"A.ST": df(14, 0), "^OMX": df(12, 45)}
+    assert D.frozen(b, set(b), ["SE"], now) == ({"^OMX"}, {})                    # index bedöms för sig
 
 
 def _row(typ, volume, price, person="A Person", ticker="INVE-B.ST"):

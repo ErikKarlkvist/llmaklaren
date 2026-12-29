@@ -213,6 +213,11 @@ def brief():
     out = [f"{who} {datetime.now(C.TZ):%Y-%m-%d %H:%M} · {age}"]
     out.append("Börser: " + " · ".join(f"{C.MARKETS[m]['name']} {hours.status(m)} {hours.hours_today(m)}" for m in C.MARKETS)
                + (f" · USD/SEK {fx['USD']:.3f}" if fx.get("USD") else ""))
+    for m in C.MARKETS:
+        at = (d.get("markets", {}).get(m) or {}).get("frozen")
+        if at and hours.is_open(m):
+            out.append(f"VARNING: kurserna i {C.MARKETS[m]['name']} står stilla sedan ca {at}. Order, stopp och utgångar "
+                       "där väntar tills de rör sig igen, och kurserna nedan är gamla")
     werr = wake.last_error() if main else None
     if werr:
         out.append(f"VARNING: extra rundor startar inte ({werr['ts']}): {cut(werr['msg'], 90)}")
