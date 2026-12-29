@@ -28,9 +28,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       # Panelens röktest använder runnerns förinstallerade Chrome, så ingen webbläsare laddas ner
-      - run: |
-          (sleep 100; PGPASSWORD=test psql -h localhost -U postgres -c "select pid, state, now()-xact_start as age, wait_event_type, left(query, 300) as query from pg_stat_activity where datname='postgres' order by xact_start") &
-          timeout 200 python -m pytest -vv -x -o faulthandler_timeout=120 tests/test_cloud.py
+      # faulthandler skriver ut var ett test står om det hänger sig, i stället för att jobbet bara bryts efter tio minuter
+      - run: python -m pytest -v -o faulthandler_timeout=120
       - uses: actions/upload-artifact@v4
         if: always()
         with:
