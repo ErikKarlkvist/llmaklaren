@@ -131,6 +131,8 @@ TRIG_INSIDER_KR = 500_000               # insynsköp (FI) större än så, omrä
 INSIDER_FX = {"EUR": "EURSEK=X", "GBP": "GBPSEK=X", "NOK": "NOKSEK=X", "DKK": "DKKSEK=X", "CHF": "CHFSEK=X"}  # insynsposter i andra valutor
 INSIDER_PRICE_BAND = 0.15               # insynspriset i SEK måste ligga så nära aktiens kurs, annars "osäker" (fel bolag, räntepapper, skräp)
 INSIDER_PROGRAM_MIN = 3                 # så många personer som köper samma dag till exakt samma pris: trolig programtilldelning
+INSIDER_INTERNAL_BAND = 0.005           # köp och sälj i samma bolag samma dag räknas som samma affär när beloppen skiljer högst så här mycket
+EPS_BEAT, EPS_INSIDER_DAYS = 5.0, 30    # insynsköp inom så många dagar efter ett rapportutfall minst så många procent över väntat: triggern rapport+insyn
 SEC_BUY_MIN_USD = 100_000                           # insynsköp i USA (Form 4, kod P) över så mycket: trigger (bot/sec.py)
 REDDIT_MIN, REDDIT_RATIO = 20, 3.0                  # så många omnämnanden på ett dygn, och så många gånger dygnet innan: trigger (bot/reddit.py)
 INSIDER_CLUSTER_MIN, INSIDER_CLUSTER_DAYS = 3, 7   # så många personer med nettoköp i samma bolag inom så många dagar: kluster

@@ -15,7 +15,7 @@ from datetime import datetime, timedelta
 
 import requests
 
-from bot import config as C
+from bot import config as C, files
 
 FILE = C.DATA / "reddit.json"
 URL = "https://apewisdom.io/api/v1.0/filter/all-stocks/page/{}"
@@ -66,7 +66,7 @@ def mentions(force=False, now=None):
             out[t] = {"n": n, "prev": prev, "ratio": round(n / max(prev, 1), 1), "upvotes": int(r.get("upvotes") or 0),
                       "rank": int(r.get("rank") or 0)}
         block.update({"ts": now.replace(microsecond=0).isoformat(), "tickers": dict(sorted(out.items(), key=lambda kv: -kv[1]["n"]))})
-        FILE.write_text(json.dumps(block, ensure_ascii=False), encoding="utf-8")
+        files.write(FILE, json.dumps(block, ensure_ascii=False))
     return {"ts": block.get("ts"), "tickers": block.get("tickers", {})}
 
 
@@ -93,5 +93,5 @@ def triggers(result, now=None):
         fired[t] = day
         out.append({"ticker": t, "why": f"uppmärksamhet: Reddit {text(v)}"})
     block["fired"] = fired
-    FILE.write_text(json.dumps(block, ensure_ascii=False), encoding="utf-8")
+    files.write(FILE, json.dumps(block, ensure_ascii=False))
     return out

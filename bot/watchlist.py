@@ -9,7 +9,7 @@ from datetime import datetime
 
 import yfinance as yf
 
-from . import config as C
+from . import config as C, files
 
 
 def load() -> dict:
@@ -23,7 +23,7 @@ def load() -> dict:
 
 
 def _save(d):
-    C.WATCH_FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(C.WATCH_FILE, json.dumps(d, ensure_ascii=False, indent=1))
 
 
 def current() -> set[str]:

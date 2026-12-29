@@ -11,7 +11,7 @@ from datetime import datetime, timedelta
 import yfinance as yf
 from yfinance import EquityQuery as Q
 
-from . import config as C, hours, store, watchlist as W
+from . import config as C, files, hours, store, watchlist as W
 
 OUT = C.DATA / "candidates.json"
 TTL_OPEN_MIN = 10                       # öppen börs: ny sökning vid varje tick (ticken går var 15:e minut)
@@ -95,21 +95,31 @@ def insider_unwatched():
     try:
         from . import data as D
         rows = D.fetch_insider(days_back=3)
-        cache.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        files.write(cache, json.dumps(rows, ensure_ascii=False))
     except Exception:
         rows = json.loads(cache.read_text(encoding="utf-8")) if cache.exists() else []
     matched = {r["issuer"] for r in D.match_insider(rows)} if rows else set()
     # nettoköp i SEK per person, utan makulerade poster och programtilldelningar (samma regler som för listans bolag)
     clean = D.insider_clean([{**r, "ticker": r["issuer"]} for r in rows if r["issuer"] not in matched and r.get("currency") == "SEK"], {}, {})
-    big, people = {}, {}
+    # interna köp (en annan insynsperson sålde lika mycket) räknas för sig: de syns, men sist och med egen text
+    big, intern, people = {}, {}, {}
     for e in D.insider_net_buys(clean):
-        if not e["flag"]:
-            big[e["ticker"]] = big.get(e["ticker"], 0) + e["value"]
-            people.setdefault(e["ticker"], []).append({"who": D.insider_who(e), "kr": round(e["value"])})
+        if e["flag"] in ("", "intern"):
+            tot = intern if e["flag"] else big
+            tot[e["ticker"]] = tot.get(e["ticker"], 0) + e["value"]
+            people.setdefault(e["ticker"], []).append({"who": D.insider_who(e), "kr": round(e["value"]),
+                                                       **({"sellers": e["sellers"]} if e["flag"] else {})})
     out = []
-    for issuer, val in sorted(big.items(), key=lambda kv: -kv[1])[:6]:
-        if val < C.TRIG_INSIDER_KR:
+    # de sex största köpen, och högst tre som bara var interna, så att de varken trängs ut eller tränger ut
+    only = [k for k in intern if big.get(k, 0) < C.TRIG_INSIDER_KR]
+    order = sorted((k for k in big if k not in only), key=lambda k: -big[k])[:6] + sorted(only, key=lambda k: -intern[k])[:3]
+    for issuer in order:
+        val, inside = big.get(issuer, 0), intern.get(issuer, 0)
+        if max(val, inside) < C.TRIG_INSIDER_KR:
             continue
+        why = f"insynsköp {val / 1e6:.1f} MSEK senaste 3 dagarna" + (f", och {inside / 1e6:.1f} MSEK internt" if inside else "")
+        if val < C.TRIG_INSIDER_KR:
+            why = f"internaffär {inside / 1e6:.1f} MSEK, lika mycket såldes" + (f", och insynsköp {val / 1e6:.1f} MSEK" if val else "")
         try:
             hit = next((q for q in yf.Search(issuer, max_results=5).quotes if q.get("exchange") == "STO"), None)
         except Exception:
@@ -125,7 +135,7 @@ def insider_unwatched():
         except Exception:
             pass
         out.append({"ticker": hit["symbol"], "name": issuer, "market": "SE",
-                    "why": f"insynsköp {val / 1e6:.1f} MSEK senaste 3 dagarna", "insider_kr": round(val),
+                    "why": why, "insider_kr": round(val), "intern_kr": round(inside),
                     "people": sorted(people.get(issuer, []), key=lambda p: -p["kr"])[:4]})
     return out
 
@@ -199,7 +209,7 @@ def run(force=False, open_mkts=None, bench_chg=None) -> dict:
                 best[r["ticker"]] = r
         cands += sorted(best.values(), key=lambda r: -score(r))[:C.CAND_SLOTS]
     out = {"ts": now.strftime("%Y-%m-%d %H:%M"), "candidates": cands, "stale": stale_added(), "parts": parts}
-    OUT.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(OUT, json.dumps(out, ensure_ascii=False, indent=1))
     return {**out, "fresh": fresh, "insider_fresh": insider_new}
 
 

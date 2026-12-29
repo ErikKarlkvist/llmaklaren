@@ -8,7 +8,7 @@ import json
 import statistics
 from datetime import date, datetime, timedelta
 
-from . import config as C, store
+from . import config as C, files, store
 
 FLOW = C.DATA / "optflow.json"
 SCHEMA = "CREATE TABLE IF NOT EXISTS optflow (date TEXT, ticker TEXT, call_vol REAL, put_vol REAL, PRIMARY KEY (ticker, date)) WITHOUT ROWID;"
@@ -86,7 +86,7 @@ def flow(force=False, now=None):
             s["vol_ratio"] = round((s["call_vol"] + s["put_vol"]) / base, 2) if base else None
             out[t] = s
     block = {"ts": now.replace(microsecond=0).isoformat(), "tickers": out}
-    FLOW.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(FLOW, json.dumps(block, ensure_ascii=False, indent=1))
     return block
 
 

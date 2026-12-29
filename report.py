@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, config as C, exits as EX, held as H, hours, instruments as I, league, ledger as L, review
+from bot import bots as B, cloud, config as C, exits as EX, files, held as H, hours, instruments as I, league, ledger as L, review
 
 SCRIPTS = [
     ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
@@ -29,6 +29,7 @@ SCRIPTS = [
     ("q.py", "Korta svar ur all data för botarna: läget, en aktie, triggers, nyheter, insyn per person, SEC, egen utvärdering och botligan."),
     ("report.py", "Sammanställer allt till data.json för den här panelen, med varje bots egen vy."),
     ("bot/cloud.py", "Molnläget: all data i Supabase (Postgres), tillståndsfilerna i en tabell och ett lås så att två körningar aldrig skriver samtidigt."),
+    ("bot/files.py", "Skriver filer i ett steg, så att skript som körs samtidigt aldrig läser en tom eller halv fil."),
     ("bot/store.py", "Databasen med index: alla nyckeltal varje tick, triggers, nyheter med brödtext, insyn och makro."),
     ("bot/hours.py", "Öppettider, helgdagar och halvdagar för Stockholm och New York, med rätt tidszoner."),
     ("bot/config.py", "Trösklar, courtage, riktmärken för storlek och startlistan för bevakningen."),
@@ -250,17 +251,17 @@ def main():
     # En bot med riktigt konto visas aldrig i den publika panelen. Hela bilden skrivs till data-live.json, som bara
     # publiceras till den privata panelen. data.json och panel.json innehåller bara papperportföljerna.
     full = out
-    (C.DASHBOARD / "data-live.json").write_text(json.dumps(full, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(C.DASHBOARD / "data-live.json", json.dumps(full, ensure_ascii=False, indent=1))
     # Artefaktens namn följer sidans <title>. Den privata panelen får därför en egen kopia av sidan med eget namn.
     page = C.ROOT / "dashboard" / "index.html"
     if page.exists():
-        (C.DASHBOARD / "index-live.html").write_text(
-            page.read_text(encoding="utf-8").replace(f"<title>{TITLE_PUBLIC}</title>", f"<title>{TITLE_LIVE}</title>", 1), encoding="utf-8")
+        files.write(C.DASHBOARD / "index-live.html", page.read_text(encoding="utf-8").replace(
+            f"<title>{TITLE_PUBLIC}</title>", f"<title>{TITLE_LIVE}</title>", 1))
     out = {**full, "bots": [b for b in full["bots"] if not B.live(b["id"])],
            "views": {b: v for b, v in views.items() if not B.live(b)}}
-    (C.DASHBOARD / "data.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(C.DASHBOARD / "data.json", json.dumps(out, ensure_ascii=False, indent=1))
     if cloud.enabled():     # i molnläge följer panelens data med till Supabase (docs: panel.json), dit en hostad panel kan nå
-        (C.DATA / "panel.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")
+        files.write(C.DATA / "panel.json", json.dumps(out, ensure_ascii=False))
     print(f"data.json skriven: värde {out['equity']:.2f} kr, månad {out['month_pnl']:+.2f} kr")
 
 

@@ -6,7 +6,7 @@ import json
 import os
 from datetime import datetime
 
-from . import config as C
+from . import config as C, files
 
 FILE = C.DATA / "health.json"
 FAIL_SHARE = 0.3          # så stor andel misslyckade anrop gör hämtningen till ett problem
@@ -32,7 +32,7 @@ def report(source: str, got: int, failed: int, total: int) -> bool:
     row = {"ts": now, "got": got, "failed": failed, "total": total,
            "ok_ts": prev.get("ok_ts") if bad(failed, total) else now}
     d[source] = row
-    FILE.write_text(json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(FILE, json.dumps(d, ensure_ascii=False, indent=1))
     return bad(failed, total)
 
 

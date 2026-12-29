@@ -47,6 +47,7 @@ Bra att veta:
 ```bash
 .venv/bin/python q.py                       # läget. Börja alltid här
 .venv/bin/python q.py ticker SAAB-B 10      # en aktie: kurs, händelser, nyheter, insyn, blankning, rapport
+.venv/bin/python q.py utfall                # rapportutfall mot väntat, med kursen sedan dess
 .venv/bin/python q.py news NVDA 3           # rubriker med id
 .venv/bin/python q.py read <id>             # brödtext för en nyhet
 .venv/bin/python trade.py buy VOLV-B.ST 10 "motivering"

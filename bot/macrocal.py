@@ -4,7 +4,7 @@ import json
 import re
 from datetime import datetime, timedelta, timezone
 
-from . import config as C
+from . import config as C, files
 
 ECON = C.DATA / "econ.json"
 DAYS_AHEAD = 21
@@ -74,8 +74,7 @@ def events(force=False, now=None):
                     "expected": _num(expected), "last": _num(last)})
     out.sort(key=lambda e: (e["ts"], e["tier"]))
     C.DATA.mkdir(exist_ok=True)
-    ECON.write_text(json.dumps({"fetched": now.replace(microsecond=0).isoformat(), "events": out}, ensure_ascii=False, indent=1),
-                    encoding="utf-8")
+    files.write(ECON, json.dumps({"fetched": now.replace(microsecond=0).isoformat(), "events": out}, ensure_ascii=False, indent=1))
     return out
 
 
