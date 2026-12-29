@@ -284,3 +284,12 @@ def test_fragelaget_ger_inga_rad_och_kraver_svar():
     from bot import wake
     p = wake.ASK_PROMPT.format(qid=7, question="Vad tycker du om Tesla?")
     assert "trade.py answer 7" in p and "Vad tycker du om Tesla?" in p and "aldrig råd" in p and "FRÅGELÄGE" in p
+
+
+def test_kopordern_visar_avgifter_tur_och_retur(latest, capsys):
+    latest({"NVDA": 150.0, "BOL.ST": 480.0}, usd=10.0)
+    trade.buy("NVDA", 1, "[styrka] test")            # 1 USD minimicourtage + 0,25 % växling åt varje håll på 1 500 kr
+    assert "tur och retur ca 1,9 %" in capsys.readouterr().out
+    trade.buy("BOL.ST", 5, "[styrka] test")          # 0,25 % courtage åt varje håll + slippage
+    assert "tur och retur ca 0,6 %" in capsys.readouterr().out
+    assert trade.round_trip("US", 1000.0, 10.0) == pytest.approx(0.011)   # över 400 USD: 0,25 % + 0,25 % åt varje håll + slippage

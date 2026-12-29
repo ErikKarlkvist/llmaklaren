@@ -523,12 +523,26 @@ def buy(tk, qty, reason):
     note(f"KÖP {qty} {tk} (~{px:.2f} {cur}): {reason}")
     when = "nästa tick" if hours.is_open(mkt) else f"första tick när {C.MARKETS[mkt]['name']} öppnar"
     when = f"när Erik godkänt den hos {B.live()}" if B.live() else when
-    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr, fylls {'' if B.live() else 'vid '}{when}")
+    print(f"Order {o['id']} lagd: KÖP {qty} {tk} ~{cost:.0f} kr + avgifter {fees:.2f} kr ({round_trip_text(mkt, px * qty, rate)}), "
+          f"fylls {'' if B.live() else 'vid '}{when}")
     total = pos.get(tk, {}).get("qty", 0) * px * rate + pending_for(tk, prices, fx)      # innehav + allt som väntar, med den här
     if total > eq * C.BIG_POSITION_PCT:
         warn(f"{total / eq:.0%} av portföljen i en aktie (innehav och väntande köp). Inget tak, men en enda nyhet avgör då månaden.")
     after_order("stock", reason, tk)
     return o
+
+
+def round_trip(mkt, gross_local, rate):
+    """Avgifter för köp och sälj av samma post, och slippage åt båda hållen, som andel av posten. Minimicourtaget
+    (1 kr eller 1 USD) gör små poster dyra: 1 USD på en post om 100 USD är 1 % bara i courtage, åt varje håll."""
+    gross_sek = gross_local * rate
+    if gross_sek <= 0:
+        return 0.0
+    return 2 * sum(L.costs(mkt, gross_local, rate)) / gross_sek + 2 * C.SLIPPAGE
+
+
+def round_trip_text(mkt, gross_local, rate):
+    return f"tur och retur ca {round_trip(mkt, gross_local, rate) * 100:.1f} %".replace(".", ",")
 
 
 COND_DIR = {"bull": 1, "long": 1, "bear": -1, "short": -1}
