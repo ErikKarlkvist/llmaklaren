@@ -261,7 +261,7 @@ def test_botligan_i_data_json(offline):
         trade.bot(["Värde 10 000 kr.", "Plan: ingen affär.", "Väntar på läget."])
     report.main()
     d = json.loads((C.DASHBOARD / "data.json").read_text(encoding="utf-8"))
-    assert [b["id"] for b in d["bots"]] == [b for b in B.ORDER if not B.live(b)]     # den publika panelen: utan riktigt konto
+    assert [b["id"] for b in d["bots"]] == [b for b in B.ORDER if not B.private(b)]     # den publika panelen: utan riktigt konto och utan Skuggan
     by = {b["id"]: b for b in d["bots"]}
     assert by["main"]["positions"][0]["ticker"] == "BOL.ST" and by["main"]["trades"] == 1
     assert by["fri"]["equity"] == pytest.approx(C.START_CASH) and by["fri"]["lines"][1] == "Plan: ingen affär."
@@ -281,7 +281,8 @@ def test_report_som_kors_med_en_annan_bot_visar_anda_termy(offline):
 
 def test_standings_tal_med_en_bot_som_inte_borjat():
     rows = league.standings({})
-    assert len(rows) == len(B.BOTS) and all(r["equity"] == C.START_CASH for r in rows)
+    assert len(rows) == len(B.BOTS) and all(r["equity"] == B.start_cash(r["id"]) for r in rows)
+    assert B.start_cash("momo") == B.start_cash("skugga") == 20_000 and B.start_cash("main") == C.START_CASH
 
 
 def full_closes(**over):

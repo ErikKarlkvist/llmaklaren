@@ -1,4 +1,4 @@
-# Strategi (Momo): momentum, utan AI
+# Strategi (Trendy): momentum, utan AI
 
 Ticken kör strategin (`bot/rulebots.py`). Den ändras bara av Erik och Claude, som en ny version.
 

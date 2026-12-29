@@ -5,7 +5,9 @@ portfölj på 10 000 kr, med egen bokföring, dagbok, strategi, önskelista, rep
   fri       Nettan  LLM med helt eget omdöme: bara de hårda riskspärrarna, ingen automatisk stopp, egen strategi.
   mon       Monty  Nettans upplägg mot ett riktigt konto hos Montrose: boten förbereder ordern, Erik godkänner den.
   tes       Tessa  LLM som läser djupt och tänker långsiktigt: en tes per innehav, en runda om dagen.
-  momentum  Momo   Regel: de fem starkaste aktierna i bevakningslistan på 12-1 månader, ombalanseras månadsvis.
+  momo      Momo   Forskningsmomentum mot ett riktigt konto hos Montrose: regeln väljer, LLM-rundan får bara stryka.
+  skugga    Skuggan  Momos regel utan veton, på papper. Visar vad LLM-lagret tillför.
+  momentum  Trendy  Regel: de fem starkaste aktierna i bevakningslistan på 12-1 månader, ombalanseras månadsvis.
   index     Indy   Regel: köp och behåll 50/50 OMXS30 och S&P 500. Golvet efter avgifter som alla ska slå.
 
 Regelbotarna körs av ticken (bot/rulebots.py). LLM-botarna körs av var sin schemalagd runda (prompterna i docs/),
@@ -54,7 +56,22 @@ BOTS = {
             # Poster från före det datumet behåller stoppet de öppnades med (legacy_stop).
             "rules": {"stop": None, "stop_deriv": None, "trail": False, "legacy_before": "2026-12-21",
                       "legacy": {"stop": 0.10, "stop_deriv": 0.25, "trail": False}}},
-    "momentum": {"name": "Momo", "kind": "regel", "risk": "medel–hög",
+    # Momo (2026-12-29, med Erik): forskningsmomentum mot ett eget riktigt konto hos Montrose. Regeln väljer aktierna
+    # (bot/decil.py), LLM-rundan får bara stryka. `kind` hybrid: regelstyrda förslag, men egen runda, dagbok och repliker.
+    "momo": {"name": "Momo", "kind": "hybrid", "risk": "hög", "live": "Montrose", "engine": "decil", "start_cash": 20_000.0,
+             "strategy": "Forskningsmomentum: de tio starkaste på 12-1 månader bland Stockholms större bolag, med trendfilter. "
+                         "Regeln väljer, LLM-rundan får bara stryka. Erik godkänner varje order.",
+             "rounds": ["10:15", "15:15"],
+             "fees": {"rate": 0.0015, "min_sek": 1.0, "max_sek": {"SE": 99.0}, "fx": 0.0012},
+             "rules": {"stop": None, "stop_deriv": None, "trail": False}},
+    # Skuggan: samma regel utan veton, på papper och med samma avgifter. Skillnaden mot Momo är vad LLM-lagret tillför.
+    # `private`: hon äger i stort sett det Momo äger, så hon visas lika lite som Momo i den publika panelen.
+    "skugga": {"name": "Skuggan", "kind": "regel", "risk": "hög", "engine": "decil", "start_cash": 20_000.0, "private": True, "shadow_of": "momo",
+               "strategy": "Momos regel utan veton, på papper: skillnaden mot Momo visar vad LLM-lagret tillför.",
+               "fees": {"rate": 0.0015, "min_sek": 1.0, "max_sek": {"SE": 99.0}, "fx": 0.0012},
+               "rules": {"stop": None, "stop_deriv": None, "trail": False}},
+    # Trendy hette Momo till 2026-12-29, då namnet gick till den riktiga boten. Id, bokföring och regler är desamma.
+    "momentum": {"name": "Trendy", "kind": "regel", "risk": "medel–hög",
                  "strategy": "De fem starkaste aktierna på 12-1 månader över sitt 200-dagarssnitt. Månadsvis.",
                  "rules": {"stop": 0.15, "stop_deriv": None, "trail": False}},
     "index": {"name": "Indy", "kind": "regel", "risk": "index",
@@ -63,6 +80,7 @@ BOTS = {
 }
 ORDER = list(BOTS)
 RULE_BOTS = [b for b, v in BOTS.items() if v["kind"] == "regel"]
+ENGINE_BOTS = [b for b, v in BOTS.items() if v.get("engine")]      # handlar bara efter en regelmotors lista (bot/decil.py)
 
 DEFAULTS = {"stop": C.STOP_LOSS_PCT, "stop_deriv": C.STOP_LOSS_DERIV, "trail": True}
 
@@ -83,6 +101,22 @@ def rounds(bot=None):
 def live(bot=None):
     """Mäklaren om boten handlar på ett riktigt konto (order väntar på Eriks godkännande), annars None."""
     return BOTS.get(bot or current(), {}).get("live")
+
+
+def engine(bot=None):
+    """Regelmotorn som väljer botens aktier (bot/decil.py), eller None för en bot som väljer själv eller har egna regler."""
+    return BOTS.get(bot or current(), {}).get("engine")
+
+
+def private(bot=None) -> bool:
+    """Visas aldrig i den publika panelen: en bot med riktigt konto, och en som avslöjar vad en sådan äger."""
+    v = BOTS.get(bot or current(), {})
+    return bool(v.get("live") or v.get("private"))
+
+
+def start_cash(bot=None) -> float:
+    """Botens startkapital i kronor."""
+    return BOTS.get(bot or current(), {}).get("start_cash", C.START_CASH)
 
 
 def fees(bot=None):

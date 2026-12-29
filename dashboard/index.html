@@ -22,7 +22,7 @@
   --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
   --font-display: var(--font-mono); --dsize: 1; --radius-chip: 0; --pos: var(--accent);
 }
-/* Fem botar, fem teman: att välja bot byter både data och utseende. Samma variabelnamn som Ink, så allt i panelen följer med. */
+/* Åtta botar, åtta teman: att välja bot byter både data och utseende. Samma variabelnamn som Ink, så allt i panelen följer med. */
 [data-skin=pixel] {
   --bg: #0b0a1f; --bg-panel: #141233; --bg-hover: #1d1a45; --grid: #0f0d29; --border: #2a2660; --border-strong: #3d3885;
   --fg: #f3f1ff; --fg-body: #d6d2f5; --fg-muted: #a39dd6; --fg-faint: #7770ab;
@@ -60,6 +60,21 @@
   --plan: oklch(0.78 0.11 300); --added: oklch(0.78 0.1 215); --pos: oklch(0.76 0.15 150);
   --font-display: var(--font-sans); --dsize: 1; --radius: 4px; --radius-chip: 4px;
   --shadow: 0 3px 0 rgb(0 0 0 / 45%);
+}
+[data-skin=puls] {
+  --bg: #0b0814; --bg-panel: #151024; --bg-hover: #1f1833; --grid: #0f0b1b; --border: #2b2145; --border-strong: #43346a;
+  --fg: #f5f1ff; --fg-body: #dad2ee; --fg-muted: #aa9ecb; --fg-faint: #8679ab;
+  --accent: oklch(0.78 0.16 305); --on-accent: #0b0814; --warn: oklch(0.86 0.14 90); --danger: oklch(0.68 0.2 22);
+  --plan: oklch(0.82 0.13 75); --added: oklch(0.8 0.11 200); --pos: oklch(0.8 0.16 150);
+  --font-display: "Space Grotesk", var(--font-sans); --dsize: 1.05; --radius: 6px; --radius-chip: 6px;
+  --shadow: 0 4px 0 rgb(0 0 0 / 45%);
+}
+[data-skin=skugga] {
+  --bg: #0a0a0b; --bg-panel: #131315; --bg-hover: #1c1c1f; --grid: #0e0e10; --border: #27272b; --border-strong: #3c3c42;
+  --fg: #ededee; --fg-body: #c8c8cc; --fg-muted: #97979e; --fg-faint: #74747c;
+  --accent: oklch(0.84 0.01 280); --on-accent: #0a0a0b; --warn: oklch(0.82 0.1 85); --danger: oklch(0.66 0.16 22);
+  --plan: oklch(0.74 0.07 300); --added: oklch(0.74 0.06 220); --pos: oklch(0.76 0.1 150);
+  --font-display: var(--font-mono); --dsize: 1; --radius: 0; --radius-chip: 0; --shadow: none;
 }
 * { box-sizing: border-box; }
 ::selection { background: var(--selection); }
@@ -278,8 +293,11 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 .msec { padding: 8px 8px 10px; border-bottom: 1px solid var(--border); display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; }
 .msec:last-child { border-bottom: 0; padding-bottom: 0; }
 .msec h3 { margin: 0; font: 500 10px var(--font-mono); text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-faint); }
-.msec .pick { width: 100%; }
-.msec .pick button { flex: 1 1 0; justify-content: center; min-width: 0; padding: 0 4px; }
+.msec .pick { width: 100%; flex-wrap: wrap; }
+.pickgrp + .pickgrp { margin-top: 10px; }
+.pick-h { display: block; margin-bottom: 4px; font-family: var(--font-mono); font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--fg-faint); }
+.picks.one .pick-h { display: none; }
+.msec .pick button { flex: 1 1 30%; justify-content: center; min-width: 0; padding: 0 4px; }
 .msec #views-list .vrow { padding: 5px 0; }
 /* Vyer-menyn i statusraden */
 .bar-top { position: relative; }
@@ -465,6 +483,8 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
 /* Botligan */
 .lg-dot { display: inline-block; width: 8px; height: 8px; margin-right: 6px; background: var(--c); border-radius: var(--radius-chip); vertical-align: 1px; }
 .league-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1px; background: var(--border); border: 1px solid var(--border); margin-top: 12px; border-radius: var(--radius); overflow: hidden; }
+.lg-h { margin: 16px 0 6px; font-family: var(--font-mono); font-size: 11px; font-weight: 500; text-transform: uppercase; letter-spacing: 0.08em; color: var(--fg-muted); }
+.lg-h + .league-cards { margin-top: 0; }
 .lg-card { background: var(--bg-panel); padding: 10px 12px; border-top: 3px solid var(--c); min-width: 0; }
 .lg-card header { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; font-family: var(--font-mono); font-size: 12px; }
 .lg-card header b { color: var(--fg); }
@@ -485,7 +505,7 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
       <div class="views"><button type="button" class="views-btn" id="views-btn" aria-expanded="false" aria-controls="views-menu">Inställningar <span class="cnt" id="views-count"></span> ▾</button>
         <div class="views-menu" id="views-menu" role="dialog" aria-label="Inställningar" hidden>
           <section class="msec"><h3>Börser</h3><div class="chips" id="chips"></div></section>
-          <section class="msec"><h3>Bot och tema</h3><div class="pick" id="pick" role="group" aria-label="Välj bot och tema"></div></section>
+          <section class="msec"><h3>Bot och tema</h3><div class="picks" id="pick" aria-label="Välj bot och tema"></div></section>
           <section class="msec"><h3>Vyer</h3><div id="views-list"></div></section>
           <section class="msec" id="app-sec" hidden><h3>App</h3><div class="pick"><button type="button" id="app-btn">Installera som app</button></div></section>
         </div></div>
@@ -532,19 +552,19 @@ body.sizing, body.sizing * { cursor: ew-resize !important; user-select: none !im
   <details class="fold w" id="f-chart" open>
     <summary><h2>Portföljvärde mot index</h2></summary>
     <div class="chart">
-      <div class="legend"><span style="--c:var(--accent)">Portfölj</span><span style="--c:var(--fg-muted)">OMXS30</span><span style="--c:var(--added)">S&amp;P 500</span><span style="--c:var(--fg-faint)">Index omräknade till 10 000 kr</span></div>
+      <div class="legend"><span style="--c:var(--accent)">Portfölj</span><span style="--c:var(--fg-muted)">OMXS30</span><span style="--c:var(--added)">S&amp;P 500</span><span style="--c:var(--fg-faint)">Index omräknade till portföljens startkapital</span></div>
       <div id="chart"></div>
     </div>
   </details>
 
   <details class="fold w" id="f-league" open>
-    <summary><h2>Botligan · fem strategier mot varandra</h2></summary>
+    <summary><h2>Botligan · strategier mot varandra</h2></summary>
     <div class="chart">
       <div class="legend" id="league-legend"></div>
       <div id="league-chart"></div>
     </div>
     <div class="panel tbl" id="league"></div>
-    <div class="league-cards" id="league-cards"></div>
+    <div id="league-cards"></div>
   </details>
 
       <details class="fold w" id="f-triggers" open><summary><h2>Triggers vid senaste tick</h2></summary><div class="panel"><ul class="feed" id="triggers"></ul></div></details>
@@ -676,25 +696,29 @@ function chart(series, start) {
     <rect x="${x(last) - 4}" y="${y(eq[last]) - 4}" width="8" height="8" fill="var(--accent)"/>${lab}</svg>`;
 }
 
-// Botligan: alla botar från sin egen start på 10 000 kr. Färgerna är temats variabler, så alla fem teman följer med.
-const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", mon: "var(--fg)", tes: "var(--added)", momentum: "var(--warn)", index: "var(--fg-muted)" };
+// Botligan: alla botar från sin egen start, i procent (startkapitalet skiljer). Färgerna är temats variabler, så alla teman följer med.
+const LEAGUE_MIX = "color-mix(in oklch, var(--accent) 50%, var(--plan))";
+const LEAGUE_C = { main: "var(--accent)", fri: "var(--plan)", mon: "var(--fg)", tes: "var(--added)", momo: LEAGUE_MIX, skugga: LEAGUE_MIX, momentum: "var(--warn)", index: "var(--fg-muted)" };
+const LEAGUE_DASH = ["index", "skugga"];            // jämförelserna: indexgolvet och Momos regel utan veton
+const kindName = b => b.kind === "llm" ? "LLM" : b.kind === "hybrid" ? "Regel + LLM" : "Regel";
 function leagueChart(bots, start) {
   const live = bots.filter(b => Array.isArray(b.series) && b.series.length);
   const days = [...new Set(live.flatMap(b => b.series.map(p => p.d)))].sort();
   if (days.length < 2) return '<p class="empty">Grafen fylls på när botarna har varit med några dagar.</p>';
-  const at = b => { const m = Object.fromEntries(b.series.map(p => [p.d, p.eq])); return days.map(d => m[d] ?? null); };
+  const at = b => { const s0 = b.start_cash || start, m = Object.fromEntries(b.series.map(p => [p.d, (p.eq / s0 - 1) * 100])); return days.map(d => m[d] ?? null); };
   const lines = live.map(b => ({ b, v: at(b) }));
-  const all = lines.flatMap(l => l.v.filter(v => v != null)).concat([start]);
-  let lo = Math.min(...all), hi = Math.max(...all); const pad = Math.max((hi - lo) * 0.12, 20); lo -= pad; hi += pad;
+  const all = lines.flatMap(l => l.v.filter(v => v != null)).concat([0]);
+  let lo = Math.min(...all), hi = Math.max(...all); const pad = Math.max((hi - lo) * 0.12, 0.4); lo -= pad; hi += pad;
+  start = 0;
   const W = 1000, H = 240, L = 66, R = 14, T = 10, B = 26;
   const x = i => L + (W - L - R) * i / (days.length - 1), y = v => T + (H - T - B) * (1 - (v - lo) / (hi - lo));
   const path = arr => arr.map((v, i) => v == null ? "" : `${i && arr[i - 1] != null ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join("");
   const grid = [];
-  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; grid.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--fg-faint)" font-family="var(--font-mono)">${Math.round(v).toLocaleString("sv-SE")}</text>`); }
+  for (let k = 0; k <= 4; k++) { const v = lo + (hi - lo) * k / 4; grid.push(`<line x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}" stroke="var(--border)"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end" font-size="11" fill="var(--fg-faint)" font-family="var(--font-mono)">${(v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(1).replace(".", ",")} %</text>`); }
   const lab = [0, days.length - 1].map(i => `<text x="${x(i)}" y="${H - 6}" text-anchor="${i ? "end" : "start"}" font-size="11" fill="var(--fg-faint)" font-family="var(--font-mono)">${esc(days[i])}</text>`).join("");
-  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Botarnas portföljvärde över tid">${grid.join("")}
+  return `<svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Botarnas utveckling i procent, var och en från sin egen start">${grid.join("")}
     <line x1="${L}" x2="${W - R}" y1="${y(start)}" y2="${y(start)}" stroke="var(--border-strong)" stroke-dasharray="6 4"/>
-    ${lines.map(l => `<path d="${path(l.v)}" fill="none" stroke="${LEAGUE_C[l.b.id] || "var(--fg-faint)"}" stroke-width="${l.b.id === "main" ? 2.2 : 1.6}"${l.b.id === "index" ? ' stroke-dasharray="5 4"' : ""}/>`).join("")}${lab}</svg>`;
+    ${lines.map(l => `<path d="${path(l.v)}" fill="none" stroke="${LEAGUE_C[l.b.id] || "var(--fg-faint)"}" stroke-width="${l.b.id === "main" ? 2.2 : 1.6}"${LEAGUE_DASH.includes(l.b.id) ? ' stroke-dasharray="5 4"' : ""}/>`).join("")}${lab}</svg>`;
 }
 
 function league(d) {
@@ -705,11 +729,14 @@ function league(d) {
     return;
   }
   $("league-legend").innerHTML = bots.map(b => `<span style="--c:${LEAGUE_C[b.id] || "var(--fg-faint)"}">${esc(b.name)}</span>`).join("")
-    + '<span style="--c:var(--fg-faint)">Var och en från sin egen start på 10 000 kr</span>';
+    + '<span style="--c:var(--fg-faint)">Procent, var och en från sin egen start</span>';
   $("league-chart").innerHTML = leagueChart(bots, d.start_cash || 10000);
   const ok = bots.filter(b => !b.error).sort((a, b) => (b.return ?? 0) - (a.return ?? 0));
-  $("league").innerHTML = table([
-    { h: "Bot", cls: () => "id", f: b => `<span class="lg-dot" style="--c:${LEAGUE_C[b.id] || "var(--fg-faint)"}"></span>${esc(b.name)} <span class="tag">${b.kind === "llm" ? "LLM" : "Regel"}</span>` },
+  // två sektioner: papperportföljerna och botarna med riktigt konto. Rubrikerna visas bara när båda finns
+  const split = rows => [["Papperstrading", rows.filter(b => !b.live)], ["Riktig handel", rows.filter(b => b.live)]].filter(g => g[1].length);
+  const head = (groups, title) => groups.length > 1 ? `<h3 class="lg-h">${title}</h3>` : "";
+  const cols = [
+    { h: "Bot", cls: () => "id", f: b => `<span class="lg-dot" style="--c:${LEAGUE_C[b.id] || "var(--fg-faint)"}"></span>${esc(b.name)} <span class="tag">${kindName(b)}</span>` },
     { h: "Start", f: b => esc(b.start || "inte startad") },
     { h: "Värde", n: 1, f: b => kr(b.equity) },
     { h: "Totalt", n: 1, cls: b => sign(b.return), f: b => pct(b.return, 2) },
@@ -717,15 +744,17 @@ function league(d) {
     { h: "Månad", n: 1, cls: b => sign(b.month_pnl), f: b => kr(b.month_pnl) },
     { h: "Affärer", n: 1, f: b => esc(b.trades) },
     { h: "Avgifter", n: 1, f: b => kr(b.fees) },
-    { h: "Innehav", cls: () => "wrap", f: b => (b.positions || []).slice(0, 5).map(p => name(p.ticker)).join(", ") || '<span class="muted">bara kassa</span>' }],
-    ok, "Ingen bot har kört än.");
-  $("league-cards").innerHTML = bots.map(b => `<article class="lg-card" style="--c:${LEAGUE_C[b.id] || "var(--fg-faint)"}">
-      <header><b>${esc(b.name)}</b><span>${b.kind === "llm" ? "LLM" : "Regel"} · risk ${esc(b.risk || "–")}</span></header>
+    { h: "Innehav", cls: () => "wrap", f: b => (b.positions || []).slice(0, 5).map(p => name(p.ticker)).join(", ") || '<span class="muted">bara kassa</span>' }];
+  const tg = split(ok);
+  $("league").innerHTML = tg.length ? tg.map(([t, rows]) => head(tg, t) + table(cols, rows, "")).join("") : '<p class="empty">Ingen bot har kört än.</p>';
+  const cg = split(bots);
+  $("league-cards").innerHTML = cg.map(([t, rows]) => head(cg, t) + `<div class="league-cards">` + rows.map(b => `<article class="lg-card" style="--c:${LEAGUE_C[b.id] || "var(--fg-faint)"}">
+      <header><b>${esc(b.name)}</b><span>${kindName(b)} · risk ${esc(b.risk || "–")}</span></header>
       <p>${esc(b.strategy || "")}</p>
       ${b.error ? `<p class="muted">Fel: ${esc(b.error)}</p>` : (b.lines || []).length ? `<ul>${b.lines.slice(0, 3).map(l => `<li>${esc(l)}</li>`).join("")}</ul>`
         : b.last_note ? `<p class="muted">${esc(String(b.last_note).replace(/^\*\*(.+?)\*\*\s*/, "$1 · ").slice(0, 220))}</p>` : ""}
       <button type="button" class="show" data-bot="${esc(b.id)}" aria-pressed="${skinById(skinId).botId === b.id}">Visa ${esc(b.name)}s portfölj och tankar</button>
-    </article>`).join("");
+    </article>`).join("") + "</div>").join("");
   $("league-cards").querySelectorAll(".show").forEach(btn => btn.addEventListener("click", () => {
     choose(skinOfBot(btn.dataset.bot).id); $("stats").scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "start" }); }));
 }
@@ -756,9 +785,12 @@ function render(d) {
   if (!d.rules || typeof d.rules !== "object") d.rules = {};
   const names = { SE: "Stockholm", US: "New York" };
   const who = d.view_missing ? `<span class="chip">Ingen data för ${esc(skinById(skinId).bot)} än · visar Termy</span>`
-    : d.view && d.view !== "main" ? `<span class="chip">Visar ${esc(d.view_name)} · ${d.view_kind === "regel" ? "regelbot" : "LLM-bot"}</span>` : "";
+    : d.view && d.view !== "main" ? `<span class="chip">Visar ${esc(d.view_name)} · ${d.view_kind === "regel" ? "regelbot" : d.view_kind === "hybrid" ? "regel med LLM-veto" : "LLM-bot"}${d.live ? " · riktigt konto" : ""}</span>` : "";
   // en bot som inte finns i datan (t.ex. den med riktigt konto, i den publika panelen) går inte att välja
   document.querySelectorAll("#pick button").forEach(b => { const id = skinById(b.dataset.pick).botId; b.hidden = !(id === "main" || (d.views && d.views[id])); });
+  const grps = [...document.querySelectorAll("#pick .pickgrp")];
+  grps.forEach(g => { g.hidden = ![...g.querySelectorAll("button")].some(b => !b.hidden); });
+  $("pick").classList.toggle("one", grps.filter(g => !g.hidden).length < 2);
   $("live-foot").hidden = !(d.bots || []).some(b => b.id === "mon");
   $("chips").innerHTML = who + (d.live ? `<span class="chip tier">Riktigt konto hos ${esc(d.live)} · varje order godkänns av Erik</span>` : "") +
     Object.entries(d.markets || {}).map(([k, m]) => `<span class="chip"><span class="dot${m.status === "öppen" ? " open" : ""}"></span>${esc(names[k] || k)} · ${m.status === "öppen" ? esc(m.hours) : esc(m.status)}</span>`).join("") +
@@ -1113,7 +1145,7 @@ const SKINS = [
     <path d="M54,64 H90 Q62,70 56,96 Z" fill="#fff" opacity=".07"/>
     <text x="55" y="132" font-family="var(--font-mono)" font-size="7" fill="var(--accent)" opacity=".55">&gt;_</text>` },
 
-  { id: "rose", bot: "Momo", botId: "momentum", name: "Rosé", desc: "Momo, regelboten som köper de starkaste aktierna. Inspirerad av Montrose: retrorobot i stål och hallon på mörkt aubergine, med laxrosa text och vinröda pillerknappar.",
+  { id: "rose", bot: "Trendy", botId: "momentum", name: "Rosé", desc: "Trendy, regelboten som köper de starkaste aktierna på bevakningslistan. Inspirerad av Montrose: retrorobot i stål och hallon på mörkt aubergine, med laxrosa text och vinröda pillerknappar.",
     g: { ex: [70, 112], ey: 54, ew: 18, eh: 20, erx: 9, browY: 49, mouthX: 100, mouthY: 84, mouthW: 15, sw: 3.5, cap: "round", tear: [79, 74], sweat: [172, 26], shRx: 50, look: 0.8,
       arms: { L: [62, 120], R: [138, 120] }, base: 20 },
     back: p => { const O = `stroke="#2a0f1a" stroke-width="3" stroke-linejoin="round"`, M = "#a7b4c6", D = "#76849a", Rr = "oklch(0.56 0.2 2)";
@@ -1199,11 +1231,22 @@ const SKINS = [
 ];
 { // Monty är Nettans upplägg mot ett riktigt konto: samma figur i andra färger
   const px = SKINS.find(s => s.id === "pixel");
-  SKINS.push({ ...px, id: "skarp", bot: "Monty", botId: "mon", name: "Skarp",
+  SKINS.push({ ...px, id: "skarp", bot: "Monty", botId: "mon", name: "Skarp", real: true,
     desc: "Monty, Nettans upplägg mot ett riktigt konto hos Montrose: boten förbereder ordern, Erik godkänner. Samma spelfigur i koppar mot mörk petrol.",
     back: p => px.back(p).replaceAll("oklch(0.62 0.19 295)", "oklch(0.66 0.14 50)").replaceAll("oklch(0.34 0.12 285)", "oklch(0.38 0.08 45)").replaceAll("#0c0a20", "#081215") });
 }
-const ORDER = ["terminal", "pixel", "skarp", "klot", "rose", "valv"];
+{ // Momo (riktigt konto) och Skuggan (samma regel på papper) är Trendys figur i andra färger: violett och stål, och grått
+  const rs = SKINS.find(s => s.id === "rose");
+  const paint = (m, d, r, o, scr) => p => rs.back(p).replaceAll("#a7b4c6", m).replaceAll("#76849a", d).replaceAll("oklch(0.56 0.2 2)", r).replaceAll("#2a0f1a", o).replaceAll("#1a0710", scr);
+  SKINS.push({ ...rs, id: "puls", bot: "Momo", botId: "momo", name: "Puls", real: true,
+    desc: "Momo, forskningsmomentum mot ett riktigt konto hos Montrose: regeln väljer de tio starkaste, rundan får bara stryka, Erik godkänner. Retrorobot i stål och violett på mörkt blålila.",
+    back: paint("#b3aecb", "#7f789e", "oklch(0.6 0.2 305)", "#1c1232", "#120b22") });
+  SKINS.push({ ...rs, id: "skugga", bot: "Skuggan", botId: "skugga", name: "Skugga",
+    desc: "Skuggan, Momos regel utan veton på papper. Samma robot i grått: skillnaden mot Momo är vad LLM-lagret tillför.",
+    back: paint("#8d8d94", "#5f5f66", "oklch(0.45 0.01 280)", "#101012", "#0c0c0e") });
+}
+// Papperportföljerna först, sedan botarna med riktigt konto
+const ORDER = ["terminal", "pixel", "klot", "skugga", "rose", "valv", "skarp", "puls"];
 SKINS.sort((a, b) => ORDER.indexOf(a.id) - ORDER.indexOf(b.id));
 const skinById = id => SKINS.find(s => s.id === id) || SKINS[0];
 const skinOfBot = b => SKINS.find(s => s.botId === b) || SKINS[0];
@@ -1574,13 +1617,21 @@ function choose(id) {
   document.querySelectorAll("#league-cards .show").forEach(x => x.setAttribute("aria-pressed", x.dataset.bot === b));
   if (RAW) render(view(RAW));
 }
-SKINS.forEach(sk => {
-  const b = document.createElement("button"), dot = document.createElement("i");
-  b.type = "button"; b.dataset.pick = sk.id; b.title = `${sk.bot}: tema ${sk.name}`;
-  dot.dataset.skin = sk.id;
-  b.append(dot, document.createTextNode(sk.bot));
-  b.addEventListener("click", () => choose(sk.id));
-  $("pick").appendChild(b);
+// Två grupper: papperportföljerna och botarna med riktigt konto. En grupp utan botar i datan göms (den publika panelen har inga riktiga).
+[["Papperstrading", sk => !sk.real], ["Riktig handel", sk => sk.real]].forEach(([title, test]) => {
+  const grp = document.createElement("div"), h = document.createElement("span"), row = document.createElement("div");
+  grp.className = "pickgrp"; h.className = "pick-h"; h.textContent = title;
+  row.className = "pick"; row.setAttribute("role", "group"); row.setAttribute("aria-label", title);
+  SKINS.filter(test).forEach(sk => {
+    const b = document.createElement("button"), dot = document.createElement("i");
+    b.type = "button"; b.dataset.pick = sk.id; b.title = `${sk.bot}: tema ${sk.name}`;
+    dot.dataset.skin = sk.id;
+    b.append(dot, document.createTextNode(sk.bot));
+    b.addEventListener("click", () => choose(sk.id));
+    row.appendChild(b);
+  });
+  grp.append(h, row);
+  $("pick").appendChild(grp);
 });
 
 // Installera panelen som egen app från Claudes skrivbordsapp. Knappen syns bara där det går (artefakten måste ha
