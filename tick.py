@@ -147,10 +147,15 @@ def _run(force=False):
             prices[tk] = bench_px[m]
     # Yahoo ligger efter (15 min i Stockholm). Vid dagens första tick är senaste stapeln gårdagens stängning.
     # Sådana kurser duger till värdering men aldrig till fyllning, stopp eller triggers.
-    live = D.live_tickers({**bars, **{benches[m]: b for m, b in bench_bars.items() if b is not None}})
+    all_bars = {**bars, **{benches[m]: b for m, b in bench_bars.items() if b is not None}}
+    live = D.live_tickers(all_bars)
     waiting = [t for t in C.WATCHLIST if C.market_of(t) in open_mkts and t not in live]
     if waiting:
         log(f"{len(waiting)} aktier saknar dagens kurs än: ingen fyllning, stopp eller trigger på dem")
+    stuck, frozen = D.frozen(all_bars, live, open_mkts)      # efter raden ovan: de här har dagens kurs, men en gammal
+    live -= stuck
+    for m, at in frozen.items():
+        log(f"KURSERNA STÅR STILLA i {C.MARKETS[m]['name']} sedan ca {at}: ingen fyllning, stopp eller trigger på dem")
     stats = {}                                    # dagens läge per underliggande, till villkorade köp
     for t, df in list(bars.items()) + [(benches[m], b) for m, b in bench_bars.items() if b is not None]:
         st = D.day_stats(df) if t in live else None
@@ -347,7 +352,7 @@ def _run(force=False):
         except Exception as ex:
             log(f"[{B.name(b)}] värderingen misslyckades: {ex!r}")
     markets = {m: {"status": hours.status(m), "hours": hours.hours_today(m), "bench": bench_px.get(m),
-                   "bench_name": C.MARKETS[m]["bench_name"]} for m in C.MARKETS}
+                   "bench_name": C.MARKETS[m]["bench_name"], "frozen": frozen.get(m)} for m in C.MARKETS}
     store.put_macro(snap["ts"], macro)
     # latest.json är en liten ögonblicksbild. Brödtext och historik ligger i databasen (läs med q.py).
     compact_news = [{"id": store.news_id(n["link"]), "source": n["source"], "ticker": n["ticker"], "title": n["title"],

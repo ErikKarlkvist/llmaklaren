@@ -44,6 +44,29 @@ def live_tickers(bars: dict[str, pd.DataFrame], now=None) -> set[str]:
     return {t for t, df in bars.items() if len(df) and df.index[-1].date() == today}
 
 
+def clock() -> datetime:
+    return datetime.now(C.TZ)
+
+
+def frozen(bars: dict[str, pd.DataFrame], live: set[str], open_mkts, now=None) -> tuple[set[str], dict[str, str]]:
+    """Kurser som stannat fast börsen är öppen: Yahoos Stockholmskurser stod stilla från kl. 13 den 23 december 2026.
+    En börs räknas som frusen när mer än hälften av dess aktier har en senaste stapel äldre än FROZEN_MIN, så att en
+    enskild aktie utan avslut inte räknas. Då faller de aktier bort som själva är gamla. Index bedöms för sig.
+    Ger tickers som inte duger till fyllning, och klockslaget för den senaste gamla stapeln per börs."""
+    now = now or clock()
+    limit = now - timedelta(minutes=C.FROZEN_MIN)
+    out, since = set(), {}
+    for m in open_mkts:
+        mine = [t for t in live if C.market_of(t) == m]
+        stocks = [t for t in mine if not t.startswith("^")]
+        old = {t for t in stocks if bars[t].index[-1] < limit}
+        if len(old) * 2 > len(stocks):
+            out |= old
+            since[m] = max(bars[t].index[-1] for t in old).strftime("%H:%M")
+        out |= {t for t in mine if t.startswith("^") and bars[t].index[-1] < limit}
+    return out, since
+
+
 def capped_volume(today: pd.DataFrame, prev: pd.DataFrame, k: float | None = None):
     """Volymen per stapel, kapad vid `k` gånger aktiens normala stapel vid samma klockslag (medianen över tidigare dagar).
     Yahoos servrar är inte överens om enstaka staplar: en del räknar in en blockaffär på en miljon aktier, andra inte

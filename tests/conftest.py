@@ -121,6 +121,9 @@ def offline(monkeypatch, open_markets):
     import tick
     from bot import data as D, discover, edge as E, extras as X, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, sec as SEC
     monkeypatch.setattr(D, "fetch_bars", fetch_bars)
+    # staplarna slutar 16:45: klockan står på 17:00 oavsett när testet körs. `px["_clock"]` = (timme, minut) flyttar den
+    monkeypatch.setattr(D, "clock", lambda: datetime.now(C.TZ).replace(
+        hour=px.get("_clock", (17, 0))[0], minute=px.get("_clock", (17, 0))[1], second=0, microsecond=0))
     monkeypatch.setattr(D, "fetch_news", lambda: [])
     monkeypatch.setattr(D, "fetch_ticker_news", lambda *a, **k: [])
     monkeypatch.setattr(D, "fetch_premarket", lambda *a, **k: {})

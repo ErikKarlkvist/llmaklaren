@@ -4,6 +4,9 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-29
+- **Order fylls inte när kurserna står stilla** (`bot/data.py`, `frozen`, `tick.py`). Ticken kollade bara att senaste kursen var från idag. Yahoos Stockholmskurser stannade kl. 13 den 23 december fast börsen var öppen, och då kunde order, stopp och utgångar räknas på en gammal kurs. Nu räknas en börs som frusen när mer än hälften av dess aktier saknar en stapel den senaste timmen: de aktierna värderas som vanligt, men ger ingen fyllning, inget stopp och ingen trigger förrän kurserna rör sig igen. `q.py` varnar överst. Önskat av Nettan och Monty.
+
 ## 2026-12-26
 - **En omhämtad cache med samma innehåll får sin nya tid sparad i molnet** (`bot/cloud.py`). Bara filer med ändrat innehåll skickades, så en omhämtad `analyst.json` med samma svar såg fortfarande gammal ut i nästa tick. Då kunde cachen hämtas om i onödan, och omförsöket efter ett fel (`health.retry_soon`) tappade sin tid. Nu skickas tiden också, men aldrig över nyare innehåll från en annan körning.
 - **Stockholms kalender är kontrollerad mot Nasdaqs egen sida** (`bot/hours.py`). 23 och 30 december är halvdagar bara för räntemarknaden, så inga dagar är ändrade. 5 november 2027 är bekräftad som halvdag.
