@@ -123,7 +123,8 @@ def test_monty_borjar_utan_historik_med_egen_strategi_och_syns_i_panelen(offline
     assert v["trades"] == [] and v["positions"] == [] and v["equity"] == C.START_CASH     # inget av Nettans följer med
     assert "riktigt konto hos Montrose" in v["strategy_md"] and "Ärvd från Nettan" in v["strategy_md"] and "certifikat inte finns" in v["strategy_md"]
     assert v["rules"]["courtage"].startswith("0,15") and v["rules"]["slippage"] == 0.0
-    assert [b["name"] for b in d["bots"]] == ["Termy", "Nettan", "Monty", "Tessa", "Momo", "Indy"]
+    assert [b["name"] for b in d["bots"]] == ["Termy", "Nettan", "Monty", "Tessa", "Momo", "Skuggan", "Trendy", "Indy"]
+    assert [b["name"] for b in public["bots"]] == ["Termy", "Nettan", "Tessa", "Trendy", "Indy"]      # varken riktiga konton eller Skuggan
     text = (C.ROOT / "docs" / "molnrunda-mon.md").read_text(encoding="utf-8")
     assert "--bot fri" not in text and "filled ORDER-ID" in text and "godkänner" in text
 

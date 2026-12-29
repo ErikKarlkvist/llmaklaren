@@ -144,6 +144,10 @@ def offline(monkeypatch, open_markets):
     monkeypatch.setattr(NAV, "_closes", lambda tickers: {})
     from bot import rulebots as RB                # Momos dagskurser: px["_closes"] = {ticker: [kurser]}
     monkeypatch.setattr(RB, "daily_closes", lambda tickers: {t: c for t, c in px.get("_closes", {}).items() if t in tickers})
+    from bot import decil as DC                   # forskningsmomentum: px["_screen"] = [rader], px["_history"] = {ticker: {"c": [...], "v": [...]}}
+    monkeypatch.setattr(DC, "screen", lambda: list(px.get("_screen", [])))
+    monkeypatch.setattr(DC, "history", lambda tickers, today=None: {t: h for t, h in px.get("_history", {}).items() if t in tickers})
+    monkeypatch.setattr(DC, "series", lambda tickers, start: {t: c for t, c in px.get("_series", {}).items() if t in tickers})
     # learn.py startas annars i bakgrunden vid dagens första tick
     (C.DATA / "learn.json").write_text("{}", encoding="utf-8")
     return px

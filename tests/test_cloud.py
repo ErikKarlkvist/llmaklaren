@@ -79,6 +79,9 @@ def pg(request, monkeypatch):
     monkeypatch.setattr(cloud, "_synced", {})
     monkeypatch.setattr(cloud, "_times", {})
     monkeypatch.setenv("STOCKBOT_DB_URL", TEST_DB)
+    with psycopg.connect(TEST_DB, autocommit=True) as c:      # ett fallerat test kan lämna en anslutning mitt i en
+        c.execute("SELECT pg_terminate_backend(pid) FROM pg_stat_activity "   # transaktion: den får inte låsa nästa test
+                  "WHERE datname = current_database() AND pid <> pg_backend_pid()")
     cloud.init()
     with psycopg.connect(TEST_DB) as c:
         c.execute("TRUNCATE signals, events, news, insider, macro, optflow, orders, trades, equity, docs, locks RESTART IDENTITY")
@@ -299,6 +302,6 @@ def test_botarna_i_molnet_far_egen_bokforing_och_rubbar_aldrig_termys_filer(pg, 
     trades = {(r[0], r[1]) for r in con.execute("SELECT portfolio, ticker FROM trades").fetchall()}
     assert trades == {("main", "BOL.ST"), ("fri", "ABB.ST")}
     eq = {r[0]: r[1] for r in con.execute("SELECT portfolio, count(*) FROM equity GROUP BY portfolio").fetchall()}
-    assert eq == {b: 1 for b in B.ORDER}
+    assert eq == {b: 1 for b in B.ORDER if not B.engine(b)}      # Momo och Skuggan får ingen värdekurva förrän kontot är kopplat
     _, pos = L.state()
     assert set(pos) == {"BOL.ST"}

@@ -19,7 +19,7 @@
   python q.py health               datakällorna: när varje källa senast gav data, och ! på det som är tomt eller gammalt
   python q.py bots                 botligan: alla botar från sin egen start, mot index under samma tid
 
-  --bot ID väljer bot: main (Termy, standard), fri, mon, tes, momentum, index. Samma som STOCKBOT_PORTFOLIO.
+  --bot ID väljer bot: main (Termy, standard), fri, mon, tes, momo, skugga, momentum, index. Samma som STOCKBOT_PORTFOLIO.
   Marknadsdatan är gemensam. Portfölj, dagbok, frågor och eval gäller den valda boten.
 
 Tabeller i databasen: signals, events, news, insider, macro. Se bot/store.py.
@@ -30,7 +30,7 @@ import sqlite3
 import sys
 from datetime import datetime, timedelta
 
-from bot import bots as B, cloud, conds as CO, config as C, exits as EX, held as H, hours, instruments as I, ledger as L, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, review, sec as SEC, store, wake
+from bot import bots as B, cloud, conds as CO, config as C, decil as DC, exits as EX, held as H, hours, instruments as I, league as league_mod, ledger as L, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, review, sec as SEC, store, wake
 
 MAX_TEXT = 4000
 MIN_TEXT = 300                          # kortare sparad text än så: hämta artikeln på nytt vid läsning
@@ -127,7 +127,11 @@ def health_rows() -> list[dict]:
             ("substansvärde (MFN)", "nav.json", 14, lambda b: sum(1 for c in b.get("companies", {}).values() if c.get("points")),
              len(NAV.COMPANIES) // 2, "bolag"),
             ("optionsflöde", "optflow.json", 26, lambda b: len(b.get("tickers", {})), half_us, "bolag"),
-            ("kandidater", "candidates.json", 4, lambda b: len(b.get("candidates", [])), 1, "")):
+            ("kandidater", "candidates.json", 4, lambda b: len(b.get("candidates", [])), 1, ""),
+            ("momentumlistan", "decil.json", 24 * 35, lambda b: len(b.get("ranking", [])), DC.TOP, "aktier"),        # räknas en gång i månaden
+            ("momentumlistans nyheter", "decil_news.json", 3, lambda b: b.get("tickers", 0), 1, "aktier")):
+        if name.startswith("momentumlistan") and not any(DC.started(b) for b in B.ENGINE_BOTS):
+            continue                               # ingen bot med regelmotorn har börjat: inget att larma om
         body, ts = doc(f)
         ts = max(filter(None, [ts, (reported.get(name) or {}).get("ts")]), default=None)   # en oförändrad fil behåller sin gamla tid
         rows.append(row(name, ts, count(body) if body is not None else 0, limit, floor, what))
@@ -152,6 +156,9 @@ def round_rows(now=None) -> list[dict]:
     for b in B.ORDER:
         if b in B.RULE_BOTS:
             continue
+        with B.use(b):                            # ett riktigt konto som Erik inte har kopplat än, och som aldrig gått en runda
+            if B.live() and B.renewal() is None and not journal_entries():
+                continue
         times = [datetime.combine(day, datetime.strptime(r, "%H:%M").time(), tzinfo=C.TZ) for r in (B.rounds(b) or C.SCHEDULED_ROUNDS)]
         # en runda på stängningsminuten (19:00 en amerikansk halvdag) hittar börsen stängd och avslutas utan dagboksrad
         times = [t for t in times if hours.any_open(t + timedelta(minutes=1))
@@ -199,7 +206,7 @@ def brief():
     rows = L.equity_rows()
     month = datetime.now(C.TZ).strftime("%Y-%m")
     prev = [r for r in rows if r["ts"] < month]
-    m_start = float(prev[-1]["equity"]) if prev else C.START_CASH
+    m_start = float(prev[-1]["equity"]) if prev else B.start_cash()
     age = ""
     if d.get("ts"):
         mins = (datetime.now(C.TZ) - datetime.strptime(d["ts"], "%Y-%m-%d %H:%M").replace(tzinfo=C.TZ)).total_seconds() / 60
@@ -224,7 +231,7 @@ def brief():
     if werr:
         out.append(f"VARNING: extra rundor startar inte ({werr['ts']}): {cut(werr['msg'], 90)}")
     goal = " av 1 000 kr" if main else " kr"
-    out.append(f"Portfölj {eq:,.0f} kr ({pct(eq / C.START_CASH - 1, 2)}) · kassa {cash:,.0f} · månad {eq - m_start:+,.0f}{goal}"
+    out.append(f"Portfölj {eq:,.0f} kr ({pct(eq / B.start_cash() - 1, 2)}) · kassa {cash:,.0f} · månad {eq - m_start:+,.0f}{goal}"
                f" · OMXS30 {pct(bench_ret('bench_se', 'SE'), 2)} · S&P {pct(bench_ret('bench_us', 'US'), 2)}".replace(",", " "))
     plans, reg = EX.load(), I.load()
     for t, p in pos.items():
@@ -238,6 +245,18 @@ def brief():
             ex += f" · FÖRHANDEL {short(und)} {pm['price']:.2f} ({pct(pm['chg'])} mot gårdagens stängning, {pm['ts'][11:]})"
         out.append(f"  innehav {short(t)} [{p['kind']}] {p['qty']} st inköp {p['avg_local']:.2f} nu {px:.2f} ({pct(px / p['avg_local'] - 1)})"
                    + (f" · {ex.lstrip(' ·')}" if ex else ""))
+    if B.engine():                                 # forskningsmomentum: månadens lista och vad som är struket
+        out += DC.status(prices, fx)
+        if B.current() not in B.RULE_BOTS:
+            con = store.connect()
+            tks = sorted(DC.news_tickers())
+            rows = con.execute(f"SELECT id, ts, source, ticker, title FROM news WHERE ts>=? AND ticker IN ({','.join('?' * len(tks))}) "
+                               "ORDER BY ts DESC LIMIT 12", [since(3), *tks]).fetchall() if tks else []
+            out.append("Nyheter för listan, tre dagar (q.py read ID, q.py news TICKER):" if rows else
+                       "Nyheter för listan: inga nya rubriker på tre dagar. Sök själv på nätet för det du äger.")
+            out += [f"  {n['id']} {n['ts'][5:]} {short(n['ticker'])} [{n['source']}] {cut(n['title'], 90)}" for n in rows]
+            vs = [v for v in DC.vetoes() if v["month"] == DC.month()]
+            out.append(f"Veton den här månaden: {len(vs)}" + ("".join(f"\n  {v['ts'][5:]} {short(v['ticker'])} -> {short(v['replaced_by'] or 'kassa')}: {cut(v['reason'], 90)}" for v in vs)))
     conds = CO.load()
     for o in L.orders():
         if o["status"] == "väntar":
@@ -514,7 +533,7 @@ def news(t=None, days=2):
     sql, args = "SELECT id, ts, source, ticker, title FROM news WHERE ts>=? AND source != '?'", [since(days)]
     if t:
         t = t.upper()
-        t = t + ".ST" if t not in C.WATCHLIST and t + ".ST" in C.WATCHLIST else t
+        t = t + ".ST" if t not in C.WATCHLIST and (t + ".ST" in C.WATCHLIST or t + ".ST" in DC.news_tickers()) else t
         sql += " AND ticker=?"
         args.append(t)
     for n in con.execute(sql + " ORDER BY ts DESC LIMIT 20", args):
@@ -621,6 +640,8 @@ def evaluate():
     if not rv["positions"]:
         print("Inga affärer än.")
         skips(rv)
+        if B.engine():
+            veto_review()                          # ett veto före första köpet ska synas ändå
         return
     print("Positioner (resultat efter avgifter, index under samma tid):")
     for r in rv["positions"]:
@@ -644,6 +665,32 @@ def evaluate():
     print("Få affärer säger lite. S&P 500 räknas i dollar, mina siffror i kronor.")
     skips(rv)
     sales(rv)
+    if B.engine():
+        veto_review()
+
+
+def veto_review():
+    """Forskningsmomentum: vad LLM-lagret tillför. Kontot mot Skuggan (samma regel utan veton), och varje veto mot
+    aktien som ersatte den, från vetots kurs till månadens slut."""
+    d = latest()
+    base, fx = league_mod.prices_from(d)
+    pair = [league_mod.one(b, d, base, fx) for b in B.ENGINE_BOTS]
+    print("Regeln med och utan veton (från var sin start): " + " · ".join(f"{r['name']} {pct(r['return'], 2)} ({r['equity']:,.0f} kr)".replace(",", " ") for r in pair))
+    try:
+        rv = DC.review()
+    except Exception as ex:
+        print(f"Veton: kunde inte hämta kurserna ({ex})")
+        return
+    if not rv["n"]:
+        print("Veton: inga än.")
+        return
+    print("Veton (struken aktie mot ersättaren, från vetot till månadens slut):")
+    for r in rv["rows"]:
+        a, b = (pct(r["ret"], 1) if r["ret"] is not None else "–"), (pct(r["repl_ret"], 1) if r["repl_ret"] is not None else "–")
+        verdict = "–" if r["gain"] is None else ("rätt" if r["gain"] > 0 else "fel") + f" ({pct(r['gain'], 1)})"
+        print(f"  {r['ts'][:10]} {short(r['ticker']):10} {a:>7}  mot {short(r['replaced_by'] or 'kassa'):10} {b:>7}  {verdict}{' · pågår' if r['open'] else ''}{'' if r.get('own', True) else ' · praktiskt, räknas inte'}  {cut(r['reason'], 70)}")
+    if rv["measured"]:
+        print(f"  {rv['right']} av {rv['measured']} egna veton var rätt, i snitt {pct(rv['avg_gain'], 2)} för ersättaren. Dra inga slutsatser före ett trettiotal.")
 
 
 def sales(rv):

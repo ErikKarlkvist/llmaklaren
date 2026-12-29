@@ -1,11 +1,13 @@
 """Regelbotarna, som ticken kör utan AI (bot/bots.py). Ordrarna fylls vid nästa tick, precis som allas.
 
-Momo (momentum): en gång i månaden rangordnas bevakningslistans aktier på avkastningen de senaste tolv månaderna
+Trendy (momentum, hette Momo till 2026-12-29): en gång i månaden rangordnas bevakningslistans aktier på avkastningen de senaste tolv månaderna
 utom den sista (12-1, Jegadeesh & Titman). De fem bästa med positiv avkastning och kurs över sitt 200-dagarssnitt
 köps med ca 19 % var. En börs vars index ligger under sitt 200-dagarssnitt får inga köp alls den månaden (trendfilter).
 Aktier som faller ur topp fem säljs vid månadsskiftet. Stoppet är 15 % från inköp. En aktie som har sålts köps inte
 tillbaka samma månad (det som ägs vid månadsskiftet räknas som köpt). Saknas historik för ett index eller för mer än
 30 % av listan sparas inga mål, och nästa tick försöker igen.
+
+Skuggan kör forskningsmomentum (bot/decil.py): samma regel som Momo på det riktiga kontot, utan veton.
 
 Indy (index): köper XACT OMXS30 och SPYM för 49 % var av startkapitalet och behåller dem. SPYM (SPDR Portfolio
 S&P 500, ca 80 USD per andel, så att 4 900 kr räcker till hela andelar) står för en S&P 500-fond: svenska småsparare
@@ -17,7 +19,7 @@ import json
 import math
 from datetime import datetime
 
-from . import config as C, ledger as L, rotate
+from . import bots as B, config as C, ledger as L, rotate
 
 STATE = C.BotPath("rules.json")
 INDEX_FUNDS = {"XACT-OMXS30.ST": 0.49, "SPYM": 0.49}
@@ -50,6 +52,9 @@ def run(bot: str, prices: dict, fx: dict, open_mkts: list) -> list[str]:
     """En tick för en regelbot. prices: bara dagens kurser (live). Gör inget när båda börserna är stängda."""
     if not open_mkts:
         return []
+    if B.engine(bot) == "decil":                 # forskningsmomentum (bot/decil.py), importeras här: decil använder den här modulen
+        from . import decil
+        return decil.step(prices, fx, open_mkts)
     return {"momentum": momentum, "index": index}[bot](prices, fx, open_mkts)
 
 
@@ -95,7 +100,7 @@ def index(prices, fx, open_mkts):
     return out
 
 
-# --- Momo -----------------------------------------------------------------------------------------------------
+# --- Trendy -----------------------------------------------------------------------------------------------------
 
 def daily_closes(tickers: list[str]) -> dict[str, list[float]]:
     """Dagliga stängningskurser drygt ett år bakåt, en lista per ticker (äldst först). Ett anrop till Yahoo."""
@@ -145,7 +150,7 @@ def momentum(prices, fx, open_mkts):
         closes = daily_closes(universe + [C.MARKETS[m]["benchmark"] for m in C.MARKETS])
         why = complete(closes, universe)
         if why:
-            raise RuntimeError(f"Momo väntar med ombalanseringen: {why}")
+            raise RuntimeError(f"{B.name()} väntar med ombalanseringen: {why}")
         top, trend = rank(closes, universe)
         _, held = L.state()
         # det som redan ägs räknas som köpt den här månaden: stoppas det köps det inte tillbaka förrän nästa månad

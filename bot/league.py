@@ -54,7 +54,7 @@ def one(bot: str, latest: dict, base_prices: dict, fx: dict) -> dict:
         trades = L.trades()
         month = datetime.now(C.TZ).strftime("%Y-%m")
         prev = [r for r in rows if r["ts"] < month]
-        m_start = float(prev[-1]["equity"]) if prev else C.START_CASH
+        m_start = float(prev[-1]["equity"]) if prev else B.start_cash()
 
         def bench(col, m):
             first = next((float(r[col]) for r in rows if r.get(col)), None)
@@ -63,7 +63,7 @@ def one(bot: str, latest: dict, base_prices: dict, fx: dict) -> dict:
 
         se, us = bench("bench_se", "SE"), bench("bench_us", "US")
         mix = round((se + us) / 2, 4) if se is not None and us is not None else None
-        ret = round(equity / C.START_CASH - 1, 4)
+        ret = round(equity / B.start_cash() - 1, 4)
         positions = []
         for tk, p in pos.items():
             px = prices.get(tk, p["avg_local"])
@@ -73,6 +73,7 @@ def one(bot: str, latest: dict, base_prices: dict, fx: dict) -> dict:
         meta = B.BOTS[bot]
         return {
             "id": bot, "name": meta["name"], "kind": meta["kind"], "risk": meta["risk"], "strategy": meta["strategy"],
+            "live": B.live(bot), "start_cash": B.start_cash(),
             "start": rows[0]["ts"][:10] if rows else None, "equity": equity, "cash": round(cash, 2), "return": ret,
             "month_pnl": round(equity - m_start, 2), "bench_se": se, "bench_us": us, "bench_mix": mix,
             "alpha": round(ret - mix, 4) if mix is not None and rows else None,

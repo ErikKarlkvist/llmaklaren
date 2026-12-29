@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 
 from bot import config as C, data as D, edge as E, rotate, store, extras as X, hours, instruments as I, ledger as L, wake
-from bot import bots as B, cloud, conds as CO, discover, exits as EX, held as H, lock, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
+from bot import bots as B, cloud, conds as CO, decil as DC, discover, exits as EX, held as H, lock, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
 
 
 
@@ -109,6 +109,10 @@ def other_tickers() -> set:
     """Det som botarna äger eller väntar på (för derivat: underliggande), och regelbotarnas fonder. Det som står
     utanför bevakningslistan behöver kurser till bokföringen."""
     out = set(RB.EXTRA)
+    try:
+        out |= DC.wanted()                         # månadens lista i forskningsmomentum: köpen räknas på dagens kurs
+    except Exception as ex:
+        log(f"kunde inte läsa månadens lista: {ex!r}")
     for b in B.ORDER:
         try:
             with B.use(b):
@@ -338,6 +342,13 @@ def _run(force=False):
     except Exception as ex:
         log(f"kandidatsökning misslyckades: {ex}")
 
+    try:                                           # rubriker för forskningsmomentums lista, som inte står på bevakningslistan
+        n_dc = DC.news(raw_news)
+        if n_dc:
+            log(f"momentumlistan: {n_dc} nya rubriker")
+    except Exception as ex:
+        log(f"momentumlistans nyheter misslyckades: {ex!r}")
+
     H.tag(triggers, held)
     try:
         snap = L.snapshot(prices, fx, bench_px.get("SE"), bench_px.get("US"))
@@ -347,6 +358,8 @@ def _run(force=False):
         snap = {"cash": 0, "positions_value": 0, "equity": 0, **old, "ts": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M")}
     for b, bp in books.items():
         try:
+            if B.engine(b) and not DC.started(b):  # inte startad än: ingen värdekurva, så att starten mäts från rätt dag
+                continue
             with B.use(b):
                 L.snapshot(bp, fx, bench_px.get("SE"), bench_px.get("US"))
         except Exception as ex:

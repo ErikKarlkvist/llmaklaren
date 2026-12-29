@@ -1,4 +1,4 @@
-"""Röktest av panelen: laddar dashboard/index.html med en data.json från testkedjan i alla sex teman (ett per bot).
+"""Röktest av panelen: laddar dashboard/index.html med en data.json från testkedjan i alla åtta teman (ett per bot).
 Failar på JavaScript-fel och på att något av det viktigaste saknas. Skärmdumpar hamnar i tests/screenshots/.
 Kräver Playwright och Chrome (finns på GitHub Actions ubuntu-latest). Hoppas annars över."""
 import functools
@@ -16,8 +16,9 @@ from bot import bots as B, config as C, ledger as L
 
 sync_api = pytest.importorskip("playwright.sync_api")
 SHOTS = Path(__file__).parent / "screenshots"
-SKINS = ["terminal", "pixel", "skarp", "klot", "rose", "valv"]
-BOT_OF = {"terminal": "Termy", "pixel": "Nettan", "skarp": "Monty", "klot": "Tessa", "rose": "Momo", "valv": "Indy"}
+SKINS = ["terminal", "pixel", "skarp", "klot", "rose", "valv", "puls", "skugga"]
+BOT_OF = {"terminal": "Termy", "pixel": "Nettan", "skarp": "Monty", "klot": "Tessa", "rose": "Trendy", "valv": "Indy", "puls": "Momo", "skugga": "Skuggan"}
+REAL = {"skarp", "puls"}                           # botarna med riktigt konto: egen sektion, aldrig i den publika panelen
 
 
 @pytest.fixture
@@ -58,7 +59,7 @@ def site(offline, tmp_path, monkeypatch):
                      {"ts": "2099-01-08 14:30", "label": "USA <i>KPI</i>", "tier": 2, "last": None}]
     d["macro"] = {f"M{i}": {"name": f"Makro nummer {i}", "last": 100.0 + i, "chg": 0.01 * (i - 5)} for i in range(11)}
     for i, bot in enumerate(d["bots"]):           # några dagar per bot, så att jämförelsegrafen ritas
-        bot["series"] = [{"d": f"2099-01-0{k + 1}", "eq": 10000 + (i - 2) * 80 * k} for k in range(4)]
+        bot["series"] = [{"d": f"2099-01-0{k + 1}", "eq": bot["start_cash"] * (1 + (i - 2) * 0.008 * k)} for k in range(4)]
     d["bots"][1]["lines"] = ["Nettan <b>fet</b> replik", "Plan: ingen affär."]
     (root / "data.json").write_text(json.dumps(d, ensure_ascii=False), encoding="utf-8")
     (root / "favicon.ico").write_bytes(b"")
@@ -123,9 +124,22 @@ def test_panelen_laddar_utan_fel(site, browser, skin):
         qa = page.locator("#talk .qa")
         assert qa.count() == 2 and "väntar på nästa runda" in qa.nth(0).inner_text()     # nyaste frågan först, obesvarad
         assert "Kopparn håller" in qa.nth(1).inner_text() and page.locator("#talk .qa.open").count() == 1
+    if skin in REAL:
+        assert "riktigt konto" in page.inner_text("#chips")
+    if skin == "puls":
+        assert "regel med LLM-veto" in page.inner_text("#chips")
     lg = page.inner_text("#league")
-    assert all(n in lg for n in ("Termy", "Nettan", "Monty", "Tessa", "Momo", "Indy"))
-    assert page.locator("#league-chart svg path").count() == 6
+    assert all(n in lg for n in BOT_OF.values())
+    # två sektioner: papperportföljerna först, sedan botarna med riktigt konto
+    assert page.locator("#league h3.lg-h").all_inner_texts() == page.locator("#league-cards h3.lg-h").all_inner_texts()
+    assert [t.upper() for t in page.locator("#league h3.lg-h").all_inner_texts()] == ["PAPPERSTRADING", "RIKTIG HANDEL"]
+    cards = lambda n: page.locator("#league-cards .league-cards").nth(n).locator(".lg-card header b").all_inner_texts()
+    assert cards(0) == ["Termy", "Nettan", "Tessa", "Skuggan", "Trendy", "Indy"] and cards(1) == ["Monty", "Momo"]
+    assert "REGEL + LLM" in page.locator("#league-cards .league-cards").nth(1).inner_text().upper()
+    groups = page.evaluate("[...document.querySelectorAll('#pick .pickgrp')].map(g => [g.querySelector('.pick-h').textContent, [...g.querySelectorAll('button')].map(b => b.textContent)])")
+    assert groups == [["Papperstrading", ["Termy", "Nettan", "Tessa", "Skuggan", "Trendy", "Indy"]], ["Riktig handel", ["Monty", "Momo"]]]
+    assert page.locator("#league-chart svg path").count() == 8
+    assert "%" in page.inner_text("#league-chart") and "10 000" not in page.inner_text("#league-chart")   # procent: startkapitalet skiljer
     assert "Nettan <b>fet</b> replik" in page.inner_text("#league-cards")              # text, aldrig HTML
     SHOTS.mkdir(exist_ok=True)
     page.locator("#f-league").screenshot(path=str(SHOTS / f"botligan-{skin}.png"))
@@ -297,7 +311,10 @@ def test_publika_panelen_visar_inte_boten_med_riktigt_konto(site, browser):
     page.wait_for_function("document.querySelector('#stats .stat') !== null", timeout=10_000)
     page.wait_for_timeout(300)
     assert page.evaluate("document.querySelector('#pick button[data-pick=skarp]').hidden") is True
-    assert page.evaluate("[...document.querySelectorAll('#pick button')].filter(b => !b.hidden).length") == 5
-    assert "Monty" not in page.inner_text("#league") and "Nettan" in page.inner_text("#league")
+    assert page.evaluate("[...document.querySelectorAll('#pick button')].filter(b => !b.hidden).map(b => b.textContent)") == ["Termy", "Nettan", "Tessa", "Trendy", "Indy"]
+    assert page.evaluate("[...document.querySelectorAll('#pick .pickgrp')].map(g => g.hidden)") == [False, True]      # ingen sektion för riktig handel
+    lg = page.inner_text("#league") + page.inner_text("#league-cards")
+    assert not any(n in lg for n in ("Monty", "Momo", "Skuggan", "Riktig handel", "RIKTIG HANDEL")) and "Nettan" in lg and "Trendy" in lg
+    assert page.locator("h3.lg-h").count() == 0                       # bara en sektion: inga rubriker
     assert "BOL" in page.inner_text("#f-stats #positions") and page.evaluate("document.getElementById('live-foot').hidden") is True
     page.close()

@@ -7,7 +7,7 @@ from datetime import datetime, timedelta
 from bot import bots as B, cloud, config as C, exits as EX, held as H, hours, instruments as I, league, ledger as L, review
 
 SCRIPTS = [
-    ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla fem botar, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
+    ("tick.py", "Var 15:e minut på vardagar i GitHub Actions, väckt av en klocka i Supabase. Gör något när Stockholm eller New York är öppen: hämtar kurser, nyheter, insyn och övriga källor, fyller väntande order för alla papperportföljer, prövar villkorade köp och de utgångar botarna själva satt, kör regelbotarna och skriver läget. Ingen AI."),
     ("trade.py", "Botarnas order: buy (aktie), cert (Bull/Bear), mini (mini future), option (put/call), sell, cancel och exit (mål, eget stopp, vinstskydd och säljnivå per post). Köp kan villkoras (--vwap, --håller, --efter, --över, --under). Dessutom dagbok, repliker, lästips, tankar och svar på frågor. Stoppar bara det som inte går (kassa, kurs, utfärdade optioner), varnar när ett riktmärke för storlek passeras och visar botens eget facit efter varje order."),
     ("bot/bots.py", "Botarna: LLM-botar med egna rundor och regelbotar som ticken kör, var och en med egen portfölj, dagbok och strategi."),
     ("bot/rulebots.py", "Regelbotarna som ticken kör: Momo (momentum, månadsvis) och Indy (köp och behåll indexfonder)."),
@@ -150,7 +150,7 @@ def own(latest):
     eq_rows = L.equity_rows()
     month = datetime.now(C.TZ).strftime("%Y-%m")
     prev_rows = [r for r in eq_rows if r["ts"] < month]
-    month_start = float(prev_rows[-1]["equity"]) if prev_rows else C.START_CASH
+    month_start = float(prev_rows[-1]["equity"]) if prev_rows else B.start_cash()
 
     def bench_ret(col, m):
         first = next((float(r[col]) for r in eq_rows if r.get(col)), None)
@@ -159,7 +159,7 @@ def own(latest):
 
     today = datetime.now(C.TZ).strftime("%Y-%m-%d")
     prev_day = [r for r in eq_rows if r["ts"] < today]
-    day_base = float(prev_day[-1]["equity"]) if prev_day else C.START_CASH
+    day_base = float(prev_day[-1]["equity"]) if prev_day else B.start_cash()
 
     trades = L.trades()
     bot = B.current()
@@ -170,9 +170,9 @@ def own(latest):
         "view": bot, "view_name": B.name(bot), "view_kind": B.BOTS[bot]["kind"] if bot in B.BOTS else "llm",
         "view_strategy": (B.BOTS.get(bot) or {}).get("strategy", ""),
         "live": B.live(bot),                       # mäklaren om boten har ett riktigt konto, annars None
-        "start_cash": C.START_CASH, "goal": C.MONTHLY_GOAL,
+        "start_cash": B.start_cash(), "goal": C.MONTHLY_GOAL,
         "cash": cash, "equity": equity,
-        "total_return": round(equity / C.START_CASH - 1, 4),
+        "total_return": round(equity / B.start_cash() - 1, 4),
         "day_return": round(equity / day_base - 1, 4),
         "month": month, "month_pnl": round(equity - month_start, 2),
         "bench_se": bench_ret("bench_se", "SE"), "bench_us": bench_ret("bench_us", "US"),
@@ -256,8 +256,8 @@ def main():
     if page.exists():
         (C.DASHBOARD / "index-live.html").write_text(
             page.read_text(encoding="utf-8").replace(f"<title>{TITLE_PUBLIC}</title>", f"<title>{TITLE_LIVE}</title>", 1), encoding="utf-8")
-    out = {**full, "bots": [b for b in full["bots"] if not B.live(b["id"])],
-           "views": {b: v for b, v in views.items() if not B.live(b)}}
+    out = {**full, "bots": [b for b in full["bots"] if not B.private(b["id"])],
+           "views": {b: v for b, v in views.items() if not B.private(b)}}
     (C.DASHBOARD / "data.json").write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
     if cloud.enabled():     # i molnläge följer panelens data med till Supabase (docs: panel.json), dit en hostad panel kan nå
         (C.DATA / "panel.json").write_text(json.dumps(out, ensure_ascii=False), encoding="utf-8")

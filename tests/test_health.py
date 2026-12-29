@@ -106,7 +106,11 @@ def test_en_runda_som_inte_skrev_i_dagboken_syns(offline):
     rows = {r["bot"]: r for r in q.round_rows(now)}
     assert rows["Nettan"]["day"] == "2026-12-14" and rows["Nettan"]["missing"] == ["19:00"]
     assert len(rows["Termy"]["missing"]) == rows["Termy"]["expected"] == 6      # ingen dagbok alls
-    assert "Momo" not in rows                                                   # regelbotarna har inga rundor
+    assert "Trendy" not in rows and "Skuggan" not in rows                       # regelbotarna har inga rundor
+    assert "Momo" not in rows                                                   # inte kopplad till Montrose än och har aldrig gått
+    with B.use("momo"):
+        B.connected("2026-12-01")
+    assert {r["bot"]: r for r in q.round_rows(now)}["Momo"]["missing"] == ["10:15", "15:15"]
     monday = {r["bot"]: r for r in q.round_rows(datetime(2026, 12, 14, 6, 0, tzinfo=C.TZ))}
     assert monday["Nettan"]["day"] == "2026-12-11"                              # över helgen: fredagen
 

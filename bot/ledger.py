@@ -83,7 +83,7 @@ def equity_rows():
 def state():
     """Kassa (SEK) och positioner från affärshistoriken.
     cost_sek inkluderar avgifter (för resultat), cost_local exkluderar dem (för stopp)."""
-    cash = C.START_CASH
+    cash = B.start_cash()
     pos: dict[str, dict] = {}
     for t in trades():
         qty = int(t["qty"])

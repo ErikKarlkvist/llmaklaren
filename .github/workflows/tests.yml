@@ -28,7 +28,8 @@ jobs:
           cache-dependency-path: requirements-dev.txt
       - run: pip install -r requirements-dev.txt
       # Panelens röktest använder runnerns förinstallerade Chrome, så ingen webbläsare laddas ner
-      - run: python -m pytest -v
+      # faulthandler skriver ut var ett test står om det hänger sig, i stället för att jobbet bara bryts efter tio minuter
+      - run: python -m pytest -v -o faulthandler_timeout=120
       - uses: actions/upload-artifact@v4
         if: always()
         with:

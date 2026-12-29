@@ -39,10 +39,16 @@
   python trade.py ask --later "fråga"                                 frågan väntar till nästa runda (utan text: öppna frågor)
   python trade.py answer <fråge-id> "svar"                            boten svarar på en fråga
 
-  --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, mon, tes. Samma som STOCKBOT_PORTFOLIO.
+  python trade.py --bot momo plan                                     Momo (forskningsmomentum, bot/decil.py): lägger de förslag som saknas
+                                                                      för att kontot ska äga månadens lista, och visar listan
+  python trade.py --bot momo booked KÖP|SÄLJ TICKER ANTAL KURS [--courtage KR]   bokför ett verkligt avslut utan väntande förslag (delavslut, makulerat förslag)
+  python trade.py --bot momo veto TICKER "skäl"                       stryker en aktie ur månadens tio. Platsen går till nästa i
+                                                                      rankningen. Gäller månaden ut och går inte att ta tillbaka
+
+  --bot ID (var som helst bland argumenten) väljer bot: main (Termy, standard), fri, mon, tes, momo. Samma som STOCKBOT_PORTFOLIO.
   python trade.py --bot fri round                                     första steget i Nettans runda: härifrån stoppas trade.py
                                                                       och q.py som inte har --bot fri (i tre timmar)
-  Regelbotarna (momentum, index) handlar bara själva i ticken. Bevakningslistan är gemensam och ändras bara av Termy.
+  Regelbotarna (momentum, index, skugga) handlar bara själva i ticken. Bevakningslistan är gemensam och ändras bara av Termy.
 """
 import json
 import re
@@ -52,7 +58,7 @@ from urllib.parse import urlsplit
 
 from contextlib import nullcontext
 
-from bot import bots as B, conds as CO, config as C, data as D, exits as EX, hours, instruments as I, held as H, ledger as L, lock, review, rotate, store, watchlist as W
+from bot import bots as B, conds as CO, config as C, data as D, decil as DC, exits as EX, hours, instruments as I, held as H, ledger as L, lock, review, rotate, store, watchlist as W
 
 JOURNAL = C.BotPath("journal.md")
 
@@ -756,8 +762,100 @@ def filled(args):
           f"courtage {t['courtage_sek']:.2f} kr, växling {t['fx_fee_sek']:.2f} kr. Kassa {t['cash_after']:.2f} kr.")
 
 
+def booked(args):
+    """`booked KÖP|SÄLJ TICKER ANTAL KURS [--courtage KR]`: bokför ett verkligt avslut som saknar väntande förslag, för en
+    bot med riktigt konto och regelmotor. Behövs när resten av ett delavslut går igenom senare, eller när Erik har
+    godkänt ett förslag som redan var makulerat. Bara det som står i mäklarens transaktioner på botens konto."""
+    if not (B.live() and B.engine()):
+        sys.exit(f"Nej: booked finns bara för en bot med riktigt konto och regelmotor. {B.name()} bokför med filled.")
+    args, fee = list(args), []
+    if "--courtage" in args:
+        i = args.index("--courtage")
+        fee = args[i:i + 2]
+        del args[i:i + 2]
+    side = args[0].upper() if args else ""
+    if len(args) != 4 or side not in ("KÖP", "SÄLJ"):
+        sys.exit("Använd: trade.py --bot ID booked KÖP|SÄLJ TICKER ANTAL KURS [--courtage KR]")
+    rk = DC.current() or DC.load()
+    tk = DC.resolve(args[1], rk)
+    try:
+        qty = int(args[2])
+    except ValueError:
+        sys.exit("Nej: antalet ska vara ett heltal.")
+    if qty <= 0:
+        sys.exit("Nej: antalet ska vara större än noll.")
+    if tk not in latest()[0]:
+        outside(tk)
+    o = L.add_order(tk, side, qty, f"Avstämning mot {B.live()}: avslut utan väntande förslag")
+    try:
+        filled([o["id"], args[3]] + fee)
+    except SystemExit:
+        L.cancel_orders([o["id"]], "avstämningen gick inte att bokföra")
+        raise
+
+
+def plan():
+    """Forskningsmomentum (bot/decil.py): lägger de order som saknas för att boten ska äga månadens lista, och visar
+    listan. Går att köra hur ofta som helst: det som redan väntar lämnas."""
+    if not DC.started():
+        sys.exit(f"Nej: {B.name()} har inte börjat. Erik slår på kopplingen till {B.live()} för kontot och kör "
+                 f"trade.py --bot {B.current()} connected. Först då räknas listan och läggs förslag.")
+    try:
+        rk = DC.refresh()
+    except Exception as ex:
+        sys.exit(f"Nej: månadens lista gick inte att räkna ({ex}). Försök igen om en stund.")
+    _, pos = L.state()
+    for tk in {r["ticker"] for r in DC.targets(rk, DC.vetoed())} | set(pos):
+        if tk not in latest()[0]:
+            outside(tk)                            # kursen hämtas nu, och ticken hämtar den sedan själv
+    prices, fx = latest()
+    open_mkts = [m for m in C.MARKETS if hours.is_open(m)]
+    lines = DC.step(prices, fx, open_mkts)
+    print("\n".join(DC.status(prices, fx)))
+    if "SE" not in open_mkts:
+        print("Stockholm är stängt: inga nya förslag läggs nu.")
+    elif lines:
+        print("Nya förslag: " + ", ".join(lines) + ".")
+    else:
+        print("Inga nya förslag: kontot följer listan, eller så väntar det som redan är lagt.")
+    for o in L.orders():
+        if o["status"] == "väntar":
+            px = prices.get(o["ticker"])
+            print(f"  väntar {o['id']} {o['side']} {o['qty']} {o['ticker']}" + (f" (senast {px:.2f})" if px else "") + f": {o['reason'][:90]}")
+
+
+def veto(args):
+    """`veto TICKER "skäl"`: LLM-lagrets enda beslut. Loggas med skäl, tid, kurs och ersättare innan utfallet är känt,
+    och mäts sedan mot ersättaren i `q.py eval`."""
+    args = list(args)
+    own = "--praktiskt" not in args                # praktiskt hinder (går inte att handla, Erik avböjde): mäts inte som omdöme
+    args = [a for a in args if a != "--praktiskt"]
+    if len(args) < 2:
+        sys.exit('Använd: trade.py --bot ID veto TICKER "vad du har läst och varför det talar emot aktien" [--praktiskt]')
+    prices, _ = latest()
+    rk = DC.current()
+    tk = DC.resolve(args[0], rk)
+    if tk not in prices:
+        outside(tk)
+        prices, _ = latest()
+    try:
+        v = DC.veto(tk, args[1], prices, own=own)
+    except ValueError as ex:
+        sys.exit(f"Nej: {ex}")
+    repl = v["replaced_by"]
+    if repl and repl not in prices:
+        outside(repl)
+    note(f"VETO {v['ticker']} (plats {v['rank']}, kurs {v['price']:.2f}, {'ägs och säljs' if v['held'] else 'ägs inte'}): {v['reason']} "
+         + (f"Ersätts av {repl}." if repl else "Ingen ersättare kvar på listan: platsen står i kassa."))
+    print(f"Struken: {v['ticker']} till och med {DC.month_end(v['month'])}. " + (f"Platsen går till {repl}." if repl else "Ingen ersättare kvar på listan.")
+          + " Vetot går inte att ta tillbaka och mäts mot ersättaren i q.py eval.")
+    plan()
+
+
 def watch(args):
     me = B.current()                               # listan är gemensam: varje LLM-bot får lägga till, och ta bort sitt eget
+    if args and B.engine():
+        sys.exit(f"Nej: {B.name()} följer månadens lista och har inga egna platser på bevakningslistan.")
     if not args:
         d = W.load()
         cur = W.current()
@@ -812,7 +910,8 @@ def status():
     print(f"Köp denna vecka: {buys_this_week()}")
 
 
-ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit", "filled")
+ORDER_CMDS = ("buy", "cert", "mini", "option", "sell", "cancel", "exit", "filled", "booked", "veto", "plan")
+OWN_CHOICE = ("buy", "cert", "mini", "option", "sell", "exit")     # order som boten själv väljer: inte för en bot med regelmotor
 
 if __name__ == "__main__":
     a = B.take_flag(sys.argv[1:])
@@ -827,6 +926,12 @@ if __name__ == "__main__":
             sys.exit(f"Nej: {ex}")
     if cmd in ORDER_CMDS and B.current() in B.RULE_BOTS:
         sys.exit(f"Nej: {B.name()} är en regelbot och handlar bara själv i ticken (bot/rulebots.py).")
+    if B.engine() and cmd in OWN_CHOICE:
+        sys.exit(f"Nej: {B.name()} handlar bara efter månadens lista (bot/decil.py). Du kan stryka en aktie med "
+                 f"`trade.py --bot {B.current()} veto TICKER \"skäl\"` och lägga förslagen med `trade.py --bot {B.current()} plan`, "
+                 "men aldrig köpa något utanför listan eller sälja utan veto.")
+    if cmd in ("veto", "plan") and not B.engine():
+        sys.exit(f"Nej: {B.name()} har ingen regelmotor. veto och plan gäller bara forskningsmomentum (Momo).")
     if B.live() and cmd in ("cert", "mini", "option"):
         sys.exit(f"Nej: {B.name()} handlar på ett riktigt konto hos {B.live()} och än så länge bara aktier och börshandlade fonder (buy, sell): "
                  f"verktyget kan inte bokföra ett verkligt certifikat, en mini eller en option än. Skriv det i önskelistan om du vill ha dem.")
@@ -849,6 +954,12 @@ if __name__ == "__main__":
             cancel(a[1])
         elif cmd == "filled":
             filled(a[1:])
+        elif cmd == "booked":
+            booked(a[1:])
+        elif cmd == "plan":
+            plan()
+        elif cmd == "veto":
+            veto(a[1:])
         elif cmd == "connected":
             if not B.live():
                 sys.exit(f"Nej: {B.name()} har ingen mäklarkoppling.")
@@ -884,6 +995,6 @@ if __name__ == "__main__":
             print(f"Runda för {B.name()} ({B.current()}): trade.py och q.py utan --bot {B.current()} stoppas nu i tre timmar.")
         else:
             sys.exit(f"Okänt kommando: {cmd}. Kör trade.py utan argument för hjälp.")
-        if B.live() and cmd in ("buy", "sell"):
+        if B.live() and cmd in ("buy", "sell", "plan", "veto"):
             print(f"OBS: det här är ett förslag, ingen order. Förbered den hos {B.live()} med mäklarens koppling och ge Erik länken. "
                   f"Den bokförs först när den står i {B.live()}s transaktioner: trade.py --bot {B.current()} filled ORDER-ID KURS [ANTAL].")
