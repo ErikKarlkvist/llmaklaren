@@ -1,6 +1,7 @@
 """Handelskalender för Nasdaq Stockholm och NYSE/Nasdaq.
-USA 2026–2027 kontrollerat mot NYSE:s officiella kalender (nov 2026). Stockholms halvdagar 2027 kontrollerade mot Cboe:s
-kalender. Stockholms 2027-11-05 (allhelgonaafton) är obekräftad. Nasdaq Stockholm har inte publicerat 2027 officiellt ännu."""
+USA 2026–2027 kontrollerat mot NYSE:s officiella kalender (nov 2026). Stockholms stängda dagar och halvdagar 2026–2027
+kontrollerade mot Nasdaqs egen kalender 2026-12-26 (nasdaq.com/european-market-activity/trading-hours, kolumnen Equity).
+23 och 30 december är halvdagar bara för räntemarknaden (Fixed Income), inte för aktier."""
 from datetime import date, datetime, time
 
 from .config import MARKETS, TZ
