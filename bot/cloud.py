@@ -41,6 +41,7 @@ UPSERT = {
 
 _data: Path | None = None
 _synced: dict[str, str] = {}        # filnamn -> sha1 vid senaste hämtning eller sändning
+_times: dict[str, float] = {}       # filnamn -> ändringstid då: cacharna räknar ålder på den, så en ny tid är också en ändring
 
 
 def url():
@@ -318,6 +319,14 @@ def _sha(p: Path) -> str:
     return hashlib.sha1(p.read_bytes()).hexdigest()
 
 
+def _mark(name, p):
+    _synced[name], _times[name] = _sha(p), p.stat().st_mtime
+
+
+def _touched(name, p) -> bool:
+    return name in _times and abs(p.stat().st_mtime - _times[name]) >= 0.01
+
+
 def pull():
     """Hämtar filerna från `docs` till data/. En fil som ändrats lokalt sedan förra hämtningen lämnas i fred."""
     with connect() as con:
@@ -330,8 +339,10 @@ def pull():
             if Path(name).name in HAND and p.exists() and p.stat().st_mtime > float(epoch) + 0.01:
                 continue                                    # ändrad för hand efter senaste sändningen: skickas vid avslut
             if p.exists() and abs(p.stat().st_mtime - float(epoch)) < 0.01:
-                _synced[name] = _sha(p)
+                _mark(name, p)
                 continue                                    # arbetskopian är redan aktuell
+            if p.exists() and name in _synced and _touched(name, p) and abs(_times[name] - float(epoch)) < 0.01:
+                continue                                    # omhämtad här med samma innehåll: den nya tiden skickas vid avslut
             want.append(name)
         for name in want:
             body, epoch = con.execute("SELECT body, extract(epoch FROM updated_at) FROM docs WHERE portfolio=? AND name=?",
@@ -340,27 +351,34 @@ def pull():
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(body, encoding="utf-8")
             os.utime(p, (float(epoch), float(epoch)))       # cacharna räknar ålder på filens ändringstid
-            _synced[name] = _sha(p)
+            _mark(name, p)
     return len(want)
 
 
 def push():
-    """Skickar nya och ändrade filer till `docs`, och tar bort dem som raderats här."""
+    """Skickar nya och ändrade filer till `docs`, och tar bort dem som raderats här. En fil med samma innehåll men ny
+    ändringstid får bara sin tid uppdaterad, och bara om ingen annan har skrivit nytt innehåll sedan dess."""
     files = _files()
     changed = [(n, p) for n, p in files.items() if _synced.get(n) != _sha(p)]
+    touched = [(n, p) for n, p in files.items() if _synced.get(n) == _sha(p) and _touched(n, p)]
     gone = [n for n in _synced if n not in files]
-    if not changed and not gone:
+    if not changed and not touched and not gone:
         return 0
     with connect() as con:
         for name, p in changed:
             con.execute("INSERT INTO docs (portfolio, name, body, updated_at) VALUES (?, ?, ?, to_timestamp(?)) "
                         "ON CONFLICT (portfolio, name) DO UPDATE SET body=EXCLUDED.body, updated_at=EXCLUDED.updated_at",
                         (DOCS, name, p.read_text(encoding="utf-8"), p.stat().st_mtime))
-            _synced[name] = _sha(p)
+            _mark(name, p)
+        for name, p in touched:
+            con.execute("UPDATE docs SET updated_at=to_timestamp(?) WHERE portfolio=? AND name=? AND body=?",
+                        (p.stat().st_mtime, DOCS, name, p.read_text(encoding="utf-8")))
+            _mark(name, p)
         for name in gone:
             con.execute("DELETE FROM docs WHERE portfolio=? AND name=?", (DOCS, name))
             _synced.pop(name)
-    return len(changed) + len(gone)
+            _times.pop(name, None)
+    return len(changed) + len(touched) + len(gone)
 
 
 def attach(data_dir: Path):
