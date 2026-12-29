@@ -28,6 +28,12 @@ def test_julafton():
     assert not hours.is_open("US", at("2026-12-24 19:30"))
 
 
+def test_mellandagarna_ar_hela_dagar_for_aktier():
+    """Nasdaqs halvdagar 23 och 30 december gäller bara räntemarknaden."""
+    assert hours.is_open("SE", at("2026-12-23 16:00")) and hours.is_open("SE", at("2026-12-30 16:00"))
+    assert not hours.is_open("SE", at("2026-12-31 10:00"))
+
+
 def test_thanksgiving():
     assert not hours.is_open("US", at("2026-11-26 17:00"))
     assert hours.is_open("SE", at("2026-11-26 10:00"))

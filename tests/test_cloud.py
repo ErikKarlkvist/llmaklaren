@@ -77,6 +77,7 @@ def pg(request, monkeypatch):
     allow_local_network(monkeypatch)
     monkeypatch.setattr(cloud, "_data", C.DATA)
     monkeypatch.setattr(cloud, "_synced", {})
+    monkeypatch.setattr(cloud, "_times", {})
     monkeypatch.setenv("STOCKBOT_DB_URL", TEST_DB)
     cloud.init()
     with psycopg.connect(TEST_DB) as c:
@@ -156,6 +157,38 @@ def test_filerna_foljer_med_fram_och_tillbaka(pg):
     assert json.loads(f.read_text(encoding="utf-8")) == {"lines": ["hej"]} and j.exists()
     assert f.stat().st_mtime == pytest.approx(1_800_000_000)        # cacharna räknar ålder på ändringstiden
     assert cloud.pull() == 0
+
+
+@needs_db
+def test_omhamtad_cache_med_samma_innehall_far_ny_tid_i_molnet(pg):
+    """Annars ser cachen gammal ut i nästa tick, och ett omförsök efter ett fel (health.retry_soon) glöms bort."""
+    f = C.DATA / "analyst.json"
+    f.write_text("[]", encoding="utf-8")
+    os.utime(f, (1_700_000_000, 1_700_000_000))
+    cloud.push()
+    f.write_text("[]", encoding="utf-8")                            # hämtad igen: samma svar, ny tid
+    os.utime(f, (1_700_030_000, 1_700_030_000))
+    cloud.pull()                                                    # en hämtning under körningen (låset) tar inte tillbaka tiden
+    assert f.stat().st_mtime == pytest.approx(1_700_030_000)
+    assert cloud.push() == 1 and cloud.push() == 0
+    f.unlink()
+    cloud._synced.clear()                                           # nästa tick på en tom maskin
+    cloud.pull()
+    assert f.stat().st_mtime == pytest.approx(1_700_030_000)
+
+
+@needs_db
+def test_ny_tid_skriver_inte_over_nyare_innehall_fran_en_annan_korning(pg):
+    f = C.DATA / "analyst.json"
+    f.write_text("[]", encoding="utf-8")
+    os.utime(f, (1_700_000_000, 1_700_000_000))
+    cloud.push()
+    with store.connect() as con:                                    # en annan körning hann före
+        con.execute("UPDATE docs SET body=?, updated_at=to_timestamp(?) WHERE name=?", ("[1]", 1_700_020_000, "analyst.json"))
+    os.utime(f, (1_700_030_000, 1_700_030_000))
+    cloud.push()
+    cloud.pull()
+    assert f.read_text(encoding="utf-8") == "[1]" and f.stat().st_mtime == pytest.approx(1_700_020_000)
 
 
 @needs_db

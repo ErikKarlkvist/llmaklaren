@@ -4,6 +4,10 @@
 
 Det här är projektets logg. Botens egna ändringar av strategin står i ändringsloggen i `data/STRATEGY.md`, och vad den gjort varje runda står i dagboken (`q.py journal`).
 
+## 2026-12-26
+- **En omhämtad cache med samma innehåll får sin nya tid sparad i molnet** (`bot/cloud.py`). Bara filer med ändrat innehåll skickades, så en omhämtad `analyst.json` med samma svar såg fortfarande gammal ut i nästa tick. Då kunde cachen hämtas om i onödan, och omförsöket efter ett fel (`health.retry_soon`) tappade sin tid. Nu skickas tiden också, men aldrig över nyare innehåll från en annan körning.
+- **Stockholms kalender är kontrollerad mot Nasdaqs egen sida** (`bot/hours.py`). 23 och 30 december är halvdagar bara för räntemarknaden, så inga dagar är ändrade. 5 november 2027 är bekräftad som halvdag.
+
 ## 2026-12-25
 - **Köpordern visar avgifterna tur och retur** (`trade.py buy`), till exempel "tur och retur ca 1,9 %". Det är en upplysning och stoppar ingenting. **Kostnadsraden i Termys prompt är rättad** (`docs/molnrunda.md`, steg 4). Varför: prompten sa ca 1,1 % för en amerikansk aktie, men under ca 400 USD per post slår minimicourtaget 1 USD igenom. Termys poster om 100–160 USD kostar ca 2–2,5 % tur och retur, och hans amerikanska aktieaffärer har betalat ca 1,0 % per affär (167 kr på 16 400 kr).
 - **Hälsokontrollen räknar inte en runda på stängningsminuten** (`q.py`, `round_rows`). Varför: på julafton stängde New York 19:00, och Nettans runda 19:00 räknades som saknad, fast den hittade börsen stängd och därför inte skrev i dagboken.
