@@ -16,7 +16,7 @@ from datetime import date, datetime, timedelta
 
 import yfinance as yf
 
-from . import config as C
+from . import config as C, files
 
 REG = C.BotPath("instruments.json")     # per bot: samma id kan betyda olika instrument i två portföljer
 NOMINAL = 100.0              # startkurs per certifikat i simuleringen
@@ -38,7 +38,7 @@ def load():
 
 def save(reg):
     REG.parent.mkdir(parents=True, exist_ok=True)
-    REG.write_text(json.dumps(reg, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(REG, json.dumps(reg, ensure_ascii=False, indent=1))
 
 
 def get(iid):

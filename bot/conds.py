@@ -15,7 +15,7 @@ först 15:30 nästa handelsdag. Filen håller en rad per order-id."""
 import json
 from datetime import datetime, timedelta
 
-from . import config as C, hours, instruments as I, ledger as L
+from . import config as C, files, hours, instruments as I, ledger as L
 
 FILE = C.BotPath("conds.json")
 BOOL = {"--vwap": "vwap", "--håller": "holds", "--haller": "holds"}
@@ -33,7 +33,7 @@ def load() -> dict:
 
 def save(conds):
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps(conds, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    files.write(FILE, json.dumps(conds, ensure_ascii=False, indent=1, sort_keys=True))
 
 
 def take(args):

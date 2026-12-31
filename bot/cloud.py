@@ -27,6 +27,8 @@ from contextlib import contextmanager
 from pathlib import Path
 from urllib.parse import quote, unquote
 
+from . import files
+
 ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = ("*.json", "journal.md", "journal/*.md", "STRATEGY.md", "FEATURE_REQUESTS.md", "REFLECTION.md",   # filer i data/ som följer med till `docs`
             "bots/*/*.json", "bots/*/*.md", "bots/*/journal/*.md")                          # och de andra botarnas egna filer
@@ -349,8 +351,7 @@ def pull():
                                       (DOCS, name)).fetchone()
             p = _data / name
             p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(body, encoding="utf-8")
-            os.utime(p, (float(epoch), float(epoch)))       # cacharna räknar ålder på filens ändringstid
+            files.write(p, body, float(epoch))              # i ett steg, med molnets tid: cacharna räknar ålder på den
             _mark(name, p)
     return len(want)
 

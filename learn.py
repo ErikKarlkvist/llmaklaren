@@ -15,7 +15,7 @@ from datetime import date, datetime, timedelta
 
 import yfinance as yf
 
-from bot import config as C, store
+from bot import config as C, files, store
 
 
 # En händelse vars kurs ligger längre än så från aktiens stängning samma dag är ett datafel och mäts inte.
@@ -41,7 +41,7 @@ def main():
     events = [dict(r) for r in con.execute("SELECT * FROM events ORDER BY ts")]
     if not events:
         print("Inga händelser loggade än.")
-        (C.DATA / "learn.json").write_text(json.dumps({"generated": str(date.today()), "n_events": 0, "types": []}), encoding="utf-8")
+        files.write(C.DATA / "learn.json", json.dumps({"generated": str(date.today()), "n_events": 0, "types": []}))
         return
     n_all = len(events)
     events = first_per_day(events)
@@ -110,7 +110,7 @@ def main():
     types.sort(key=lambda r: -r["n"])
     res = {"generated": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), "n_events": n_all, "n_measured": len(events) - len(bad),
            "skipped": bad[-20:], "types": types}
-    (C.DATA / "learn.json").write_text(json.dumps(res, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(C.DATA / "learn.json", json.dumps(res, ensure_ascii=False, indent=1))
     if bad:
         print(f"{len(bad)} händelser med orimlig kurs mäts inte: " + ", ".join(bad[:5]))
     for r in types:

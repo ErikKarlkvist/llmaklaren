@@ -19,7 +19,7 @@ import json
 import math
 from datetime import datetime
 
-from . import bots as B, config as C, ledger as L, rotate
+from . import bots as B, config as C, files, ledger as L, rotate
 
 STATE = C.BotPath("rules.json")
 INDEX_FUNDS = {"XACT-OMXS30.ST": 0.49, "SPYM": 0.49}
@@ -38,7 +38,7 @@ def load() -> dict:
 
 def save(st: dict):
     STATE.parent.mkdir(parents=True, exist_ok=True)
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(STATE, json.dumps(st, ensure_ascii=False, indent=1))
 
 
 def journal(text: str):

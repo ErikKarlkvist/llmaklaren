@@ -165,6 +165,8 @@ def first_seen(types, days: int = 14) -> dict:
 
 
 def event_key(typ: str, why: str) -> str:
+    if typ == "rapport+insyn":              # köpdagen och personen: beloppet ändras när äldre poster faller ur FI:s hämtning
+        return why.split(" köpt ", 1)[-1][:60]
     return "" if typ in CONTINUOUS else why[:60]
 
 

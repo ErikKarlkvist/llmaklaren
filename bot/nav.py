@@ -25,7 +25,7 @@ from datetime import date, datetime, timedelta
 
 import requests
 
-from bot import config as C, health
+from bot import config as C, files, health
 
 FILE = C.DATA / "nav.json"
 URL = "https://mfn.se/all/a/{}.json"
@@ -263,7 +263,7 @@ def refresh(force=False, now=None) -> dict:
     if health.report("substansvärde (MFN)", len(COMPANIES) - failed, failed, len(COMPANIES)):
         ts = now - timedelta(hours=CHECK_HOURS) + timedelta(minutes=health.RETRY_MIN)     # försök igen om en timme
     block = {"ts": ts.isoformat(timespec="minutes"), "companies": fresh}
-    FILE.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(FILE, json.dumps(block, ensure_ascii=False, indent=1))
     return block
 
 

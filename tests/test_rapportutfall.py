@@ -23,8 +23,8 @@ NOW = datetime(2026, 12, 17, 23, 0, tzinfo=C.TZ)
 def test_yahoos_tabell_blir_rader():
     rows = X.eps_rows(frame([("2027-03-24 16:00", 43.59, NAN, NAN), ("2026-12-17 16:00", 38.44, 39.93, 3.87),
                              ("2026-09-09 01:00", 1.40, 1.54, NAN), ("2026-06-09 01:00", NAN, -0.4, NAN)]), "US")
-    assert rows[0] == {"date": "2027-03-24", "est": 43.59, "actual": None, "surprise": None}
-    assert rows[1] == {"date": "2026-12-17", "est": 38.44, "actual": 39.93, "surprise": 3.87}
+    assert rows[0] == {"date": "2027-03-24", "est": 43.59, "actual": None, "surprise": None, "after": True}
+    assert rows[1] == {"date": "2026-12-17", "est": 38.44, "actual": 39.93, "surprise": 3.87, "after": True}
     assert rows[2]["surprise"] == 10.0                           # Yahoo utelämnade den: räknas ut
     assert rows[3]["surprise"] is None and rows[3]["est"] is None
     # svensk rapport 07:00 svensk tid står som 01:00 i New York: samma dag i Stockholm

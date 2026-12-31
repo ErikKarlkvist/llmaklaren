@@ -14,7 +14,7 @@ from datetime import date, datetime, timedelta
 import requests
 import yfinance as yf
 
-from . import config as C, health
+from . import config as C, files, health
 
 WIKI_PAUSE, WIKI_MAX = 0.5, 8      # sekunder mellan anropen till Wikimedia, och högst så många sidor per körning
 
@@ -53,7 +53,8 @@ def _fresh(path, hours):
 
 def event_type(why: str) -> str:
     w = why.lower()
-    for prefix, t in [("kandidat", "kandidat"), ("förhandel", "förhandel"), ("nyhet", "nyhet"), ("insynsköp", "insyn"), ("insynskluster", "insynskluster"), ("insynsprogram", "insynsprogram"), ("blankning", "blankning"), ("rapportutfall", "rapportutfall"), ("rapport", "rapport"),
+    for prefix, t in [("kandidat", "kandidat"), ("förhandel", "förhandel"), ("nyhet", "nyhet"), ("insynsköp", "insyn"), ("insynskluster", "insynskluster"), ("insynsprogram", "insynsprogram"), ("internaffär", "internaffär"), ("blankning", "blankning"), ("rapportutfall", "rapportutfall"),
+                      ("rapport+insyn", "rapport+insyn"), ("rapport", "rapport"),
                       ("analytiker", "analytiker"), ("uppmärksamhet", "uppmärksamhet"), ("optioner", "optioner"), ("sec", "sec"), ("volym", "volym")]:
         if w.startswith(prefix):
             return t
@@ -115,7 +116,7 @@ def analyst(days=3, force=False):
                         "action": r.get("Action", ""), "from": r.get("FromGrade", ""), "to": r.get("ToGrade", ""),
                         "target": float(r.get("currentPriceTarget") or 0), "prev_target": float(r.get("priorPriceTarget") or 0)})
     out.sort(key=lambda r: r["date"], reverse=True)
-    ANALYST.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(ANALYST, json.dumps(out, ensure_ascii=False, indent=1))
     if health.report("analytiker", len(out), failed, len(C.WATCHLIST_US)):
         health.retry_soon(ANALYST, 6)
     return out
@@ -159,6 +160,6 @@ def attention(force=False):
         base = statistics.median(views[:-1]) or 1
         out[t] = {"yesterday": views[-1], "median30": base, "ratio": round(views[-1] / base, 2), "day": day}
     if tried:
-        ATTENTION.write_text(json.dumps(out, indent=1), encoding="utf-8")
+        files.write(ATTENTION, json.dumps(out, indent=1))
         health.report("wikipedia", sum(v.get("day") == day for v in out.values()), failed, tried)
     return {t: v for t, v in out.items() if v.get("day") == day}        # en gammal siffra ger ingen trigger

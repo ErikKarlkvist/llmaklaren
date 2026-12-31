@@ -58,7 +58,7 @@ from urllib.parse import urlsplit
 
 from contextlib import nullcontext
 
-from bot import bots as B, conds as CO, config as C, data as D, decil as DC, exits as EX, hours, instruments as I, held as H, ledger as L, lock, review, rotate, store, watchlist as W
+from bot import bots as B, conds as CO, config as C, data as D, decil as DC, exits as EX, files, hours, instruments as I, held as H, ledger as L, lock, review, rotate, store, watchlist as W
 
 JOURNAL = C.BotPath("journal.md")
 
@@ -341,7 +341,7 @@ def skip(tk, direction, reason):
     rows.append({"id": max((r["id"] for r in rows), default=0) + 1, "ts": ts, "ticker": tk, "dir": d, "price": prices[tk],
                  "market": C.market_of(tk), "why": review.reason_class(reason), "reason": reason[:300]})
     review.SKIPS.parent.mkdir(parents=True, exist_ok=True)
-    review.SKIPS.write_text(json.dumps(rows[-SKIP_KEEP:], ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(review.SKIPS, json.dumps(rows[-SKIP_KEEP:], ensure_ascii=False, indent=1))
     print(f"skips.json: avstod {tk} {'upp' if d > 0 else 'ned'} vid {prices[tk]:.2f} [{review.reason_class(reason)}]")
 
 
@@ -371,7 +371,7 @@ def bot(lines):
         sys.exit("Högst en replik med effekt (det är meme-repliken). Status och strategi skrivs utan effekt.")
     now = datetime.now(C.TZ).replace(microsecond=0)
     block = {"written": now.isoformat(), "next_check": hours.next_publish(now, B.rounds()).isoformat(), "lines": out}
-    BOT.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(BOT, json.dumps(block, ensure_ascii=False, indent=1))
     print(f"bot.json: {len(out)} repliker, nästa koll {block['next_check'][:16].replace('T', ' ')}")
 
 
@@ -407,7 +407,7 @@ def tips(items):
             sys.exit(f"Länken måste vara en http(s)-adress eller ett nyhets-id: {link}")
         out.append({"title": title, "why": why, "url": link, "site": u.hostname.removeprefix("www.")})
     block = {"written": datetime.now(C.TZ).replace(microsecond=0).isoformat(), "tips": out}
-    TIPS.write_text(json.dumps(block, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(TIPS, json.dumps(block, ensure_ascii=False, indent=1))
     print(f"tips.json: {len(out)} tips")
 
 
@@ -424,7 +424,7 @@ def _talk():
 
 def _talk_save(t):
     TALK.parent.mkdir(parents=True, exist_ok=True)
-    TALK.write_text(json.dumps(t, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(TALK, json.dumps(t, ensure_ascii=False, indent=1))
 
 
 def _stamp():

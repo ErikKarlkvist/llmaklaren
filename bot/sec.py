@@ -19,7 +19,7 @@ from pathlib import Path
 import requests
 from bs4 import BeautifulSoup
 
-from bot import config as C
+from bot import config as C, files
 
 FILE = C.DATA / "sec.json"
 UAFILE = Path.home() / ".config" / "stockbot" / "sec_ua"
@@ -179,7 +179,7 @@ def run(force=False, now=None):
     rows.sort(key=lambda r: (r["date"], r.get("time", "")), reverse=True)
     st.update({"ts": now.replace(microsecond=0).isoformat(), "cik": ciks, "filings": rows,
                "seen": [r["acc"] for r in rows], "known": sorted(known & set(C.WATCHLIST_US))})
-    FILE.write_text(json.dumps(st, ensure_ascii=False), encoding="utf-8")
+    files.write(FILE, json.dumps(st, ensure_ascii=False))
     return {"ts": st["ts"], "new": new, "missed": missed}
 
 

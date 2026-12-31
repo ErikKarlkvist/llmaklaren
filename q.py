@@ -4,6 +4,7 @@
   python q.py                      brief: läget just nu på ca 40 rader (börja alltid här)
   python q.py ticker NVDA [dagar]  allt om en aktie: kurs per dag, händelser, nyheter, insyn, blankning, rapport
   python q.py events [typ] [dagar] [--strong]   loggade triggers, t.ex. "q.py events insyn 14"
+  python q.py utfall [dagar]       rapportutfall för bevakade aktier, störst avvikelse mot väntat först, och kursen sedan dess (30)
   python q.py news [TICKER] [dagar]             nyhetsrubriker med id
   python q.py read ID              brödtexten för en nyhet (max 4 000 tecken)
   python q.py insyn "Namn"         en persons hela historik i FI:s insynsregister: per år och bolag, rutin eller ovanligt
@@ -460,15 +461,60 @@ def insider_lines(rows, limit=5) -> list[str]:
     """Insynsposter hopslagna per anmälan (samma person, tidpunkt och slag: ett köp rapporteras ofta som tio delavslut),
     nyaste först, med namn och den närstående som gjort affären."""
     by = {}
+    from bot import data as D
     for r in rows:
         k = (r["published"][:16], r["person"], r["type"], r.get("reporter") or "", r["currency"])
         by[k] = by.get(k, 0) + (r["value"] or 0)
     out = []
+    inside = {}
+    for i, who in D.insider_internal([{**r, "ticker": r.get("ticker", "")} for r in rows]).items():
+        inside.setdefault((rows[i]["published"][:16], rows[i]["person"], rows[i]["type"], rows[i].get("reporter") or "", rows[i]["currency"]), who)
     for (when, person, typ, rep, cur), val in sorted(by.items(), reverse=True)[:limit]:
         role = next((r["role"] for r in rows if r["person"] == person), "")
         out.append(f"  insyn {when} {person} ({cut(role, 40)}){' via närstående ' + rep if rep else ''} {typ} "
-                   + f"{val:,.0f} {cur}".replace(",", " "))
+                   + f"{val:,.0f} {cur}".replace(",", " ")
+                   + (f" (internt: {who} sålde lika mycket samma dag)" if (who := inside.get((when, person, typ, rep, cur))) else ""))
     return out
+
+
+def utfall(days=30, now=None):
+    """Alla rapportutfall mot konsensus bland de bevakade aktierna, störst positiv avvikelse först, och kursen sedan dess."""
+    from bot import extras as X
+    try:
+        eps = json.loads(X.EPS.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        eps = {}
+    now = now or datetime.now(C.TZ)
+    start = (now - timedelta(days=days)).date().isoformat()
+    rows = [(t, e["last"]) for t, e in eps.items() if e.get("last") and start <= e["last"]["date"]]
+    print(f"{len(rows)} rapportutfall senaste {days} dagarna, avvikelse mot väntad vinst per aktie (EPS):")
+    if not rows:
+        return
+    pts = {}
+    args = []
+    for t, r in rows:                             # bara dagarna kring varje rapport: hela perioden vore tiotusentals rader
+        d = datetime.fromisoformat(r["date"])
+        args += [t, (d - timedelta(days=6)).strftime("%Y-%m-%d"), (d + timedelta(days=7)).strftime("%Y-%m-%d")]
+    for x in store.connect().execute("SELECT ticker, ts, last, chg FROM signals WHERE "
+                                     + " OR ".join(["(ticker=? AND ts>=? AND ts<?)"] * len(rows)) + " ORDER BY ts", args):
+        pts.setdefault(x[0], []).append((x[1], x[2], x[3]))
+    moves = {t: X.move_since(pts.get(t, []), r, C.market_of(t), last_price(t), now) for t, r in rows}
+    gaps = [t for t in moves if not moves[t] and last_price(t)]
+    if gaps:                                      # aktien kom på listan efter rapporten: stängningskurserna från Yahoo
+        try:
+            daily = X.closes(gaps, (now - timedelta(days=days + 10)).date().isoformat())
+        except Exception:
+            daily = {}
+        for t, r in rows:
+            if t in gaps:
+                moves[t] = X.move_since([(d + " 23:59", px, None) for d, px in daily.get(t, [])], r, C.market_of(t), last_price(t), now)
+    for t, r in sorted(rows, key=lambda x: (x[1].get("surprise") is None, -(x[1].get("surprise") or 0), x[0])):
+        m = moves[t]
+        sup = f"{r['surprise']:+.1f} %".replace(".", ",") if r.get("surprise") is not None else "–"
+        est = f"{r['est']:.2f}".replace(".", ",") if r.get("est") is not None else "–"
+        print(f"  {short(t):9} {r['date']} {sup:>9}  EPS {r['actual']:.2f}".replace(".", ",") + f" mot {est}".ljust(13)
+              + (f" kursen {pct(m['move'])} sedan stängningen {m['base']}" if m else " kursen: saknas"))
+    print("Bara bevakade aktier. En liten väntad vinst ger stora procenttal, och engångsposter är inte bortrensade.")
 
 
 def insyn(name):
@@ -521,6 +567,8 @@ def events(typ=None, days=7, strong=False):
     rows = con.execute(sql + " ORDER BY ts DESC LIMIT 25", args).fetchall()
     total = con.execute("SELECT count(*) FROM events WHERE ts>=?", (since(days),)).fetchone()[0]
     print(f"{len(rows)} av {total} händelser senaste {days} dagarna" + (f" (typ {typ})" if typ else ""))
+    if typ == "rapportutfall":
+        print("  (bara utfall som gav en trigger. Alla utfall: q.py utfall)")
     own = H.mine()
     for r in rows:
         why = H.neutral(r["why"], r["ticker"], own)
@@ -603,7 +651,8 @@ def candidates():
     for c in [c for c in cands if "chg" not in c]:
         print(f"  {c.get('ticker') or '(ingen ticker)':12} {cut(c['name'], 30):30} {c['why']}")
         for p in c.get("people", []):           # vem som köpt: posterna ligger också i tabellen insider (q.py ticker)
-            print(f"      {cut(p['who'], 90)} {p['kr']:,.0f} kr netto".replace(",", " "))
+            print(f"      {cut(p['who'], 90)} {p['kr']:,.0f} kr netto".replace(",", " ")
+                  + (f" (internt: {' och '.join(p['sellers'])} sålde lika mycket samma dag)" if p.get("sellers") else ""))
         if c.get("ticker"):                     # orsaken bredvid köpet
             heads(c["ticker"], C.CAND_INSIDER_NEWS_DAYS, C.CAND_INSIDER_NEWS_PER)
     for m in C.MARKETS:
@@ -851,6 +900,8 @@ if __name__ == "__main__":
         typ = next((x for x in rest if not x.isdigit()), None)
         days = next((int(x) for x in rest if x.isdigit()), 7)
         events(typ, days, "--strong" in a)
+    elif cmd == "utfall":
+        utfall(int(a[1]) if len(a) > 1 else 30)
     elif cmd == "news":
         rest = a[1:]
         t = next((x for x in rest if not x.isdigit()), None)

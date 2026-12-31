@@ -10,7 +10,7 @@ import requests
 import yfinance as yf
 from bs4 import BeautifulSoup
 
-from . import config as C, health
+from . import config as C, files, health, hours
 
 EARNINGS = C.DATA / "earnings.json"
 SHORTS = C.DATA / "shorts.json"
@@ -67,7 +67,7 @@ def earnings(force=False) -> dict[str, str]:
             failed += 1
             if t in old:                                          # det vi visste förut gäller tills Yahoo svarar igen
                 out[t] = old[t]
-    EARNINGS.write_text(json.dumps(out, indent=1), encoding="utf-8")
+    files.write(EARNINGS, json.dumps(out, indent=1))
     if health.report("rapportdatum", len(out), failed, len(C.WATCHLIST)):
         health.retry_soon(EARNINGS, 12)
     return out
@@ -93,7 +93,7 @@ def _eps_frame(ticker):
 def eps_rows(df, market) -> list[dict]:
     """Yahoos tabell till rader, nyaste först: {"date", "est", "actual", "surprise"} med datum på bolagets börs.
     Överraskningen räknas ut när Yahoo utelämnat den. `actual` är None för en rapport som inte kommit (eller inte
-    hunnit in hos Yahoo)."""
+    hunnit in hos Yahoo). `after` är sant när rapporten kom efter börsens stängning, så att kursen reagerar först dagen efter."""
     def num(v):
         try:
             v = float(v)
@@ -105,11 +105,13 @@ def eps_rows(df, market) -> list[dict]:
         est, act, sup = num(r.get("EPS Estimate")), num(r.get("Reported EPS")), num(r.get("Surprise(%)"))
         if sup is None and est and act is not None:
             sup = round((act - est) / abs(est) * 100, 2)
+        after = False
         try:
-            day = when.tz_convert(C.MARKETS[market]["tz"]).date().isoformat()
+            local = when.tz_convert(C.MARKETS[market]["tz"])
+            day, after = local.date().isoformat(), local.time() >= hours.close_time(market, local.date())
         except (TypeError, AttributeError):
             day = str(when)[:10]
-        rows.append({"date": day, "est": est, "actual": act, "surprise": sup})
+        rows.append({"date": day, "est": est, "actual": act, "surprise": sup, **({"after": True} if after else {})})
     return sorted(rows, key=lambda x: x["date"], reverse=True)
 
 
@@ -122,6 +124,7 @@ def eps_results(now=None) -> dict[str, dict]:
         out = json.loads(EPS.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         out = {}
+    known = bool(out)                                            # inte allra första körningen, då vore allt nytt
     today = now.date().isoformat()
     soon = (now.date() - timedelta(days=EPS_RECENT_DAYS)).isoformat()
 
@@ -145,12 +148,13 @@ def eps_results(now=None) -> dict[str, dict]:
         old = out.get(t) or {}
         e = {"last": done[0] if done else None, "hist": done[1:4], "next": ahead[0] if ahead else None,
              "fetched": now.isoformat(timespec="seconds"), "new": old.get("new")}
-        # nytt utfall: bara när vi sett bolaget förut (annars vore allt nytt första körningen) och rapporten är färsk
-        if done and old.get("fetched") and (old.get("last") or {}).get("date") != done[0]["date"] and done[0]["date"] >= soon:
+        # nytt utfall: rapporten är färsk och vi har inte sett den förut. Ett bolag som just lagts på listan räknas också:
+        # det är ofta rapporten som fört dit det (JBL 2026-12-16: rapport före öppning, på bevakning 15:33)
+        if done and known and (old.get("last") or {}).get("date") != done[0]["date"] and done[0]["date"] >= soon:
             e["new"] = today
         out[t] = e
     if todo:
-        EPS.write_text(json.dumps({t: v for t, v in out.items() if t in C.WATCHLIST}, ensure_ascii=False, indent=1), encoding="utf-8")
+        files.write(EPS, json.dumps({t: v for t, v in out.items() if t in C.WATCHLIST}, ensure_ascii=False, indent=1))
     return out
 
 
@@ -178,6 +182,64 @@ def eps_triggers(results, held=(), now=None) -> list[dict]:
             tr.update(strong=True, held=True, why=tr["why"] + ", och vi har en position")
         out.append(tr)
     return out
+
+
+def eps_insider_triggers(results, net_buys, now=None) -> list[dict]:
+    """Ledningen köper efter en stark rapport: ett insynsköp över TRIG_INSIDER_KR inom EPS_INSIDER_DAYS dagar efter ett
+    utfall minst EPS_BEAT procent över väntat blir en stark trigger av typen `rapport+insyn`. Poster som är osäkra,
+    interna eller hör till ett aktieprogram räknas inte: de säger inget om vad ledningen tror. `net_buys` kommer från
+    data.insider_net_buys. Samma köp har samma nyckel varje dag (store.event_key), så ticken känner igen det."""
+    from . import data as D
+    today = (now or datetime.now(C.TZ)).date()
+    out = []
+    for i in net_buys:
+        r = (results.get(i["ticker"]) or {}).get("last") or {}
+        if i.get("flag") or not i.get("last") or (i.get("value_sek") or 0) < C.TRIG_INSIDER_KR or (r.get("surprise") or 0) < C.EPS_BEAT \
+                or r.get("est") is None or r.get("actual") is None:
+            continue
+        if not 0 <= (date.fromisoformat(i["last"]) - date.fromisoformat(r["date"])).days <= C.EPS_INSIDER_DAYS or r["date"] > today.isoformat():
+            continue
+        def f(v):
+            return f"{v:.2f}".replace(".", ",")
+        beat = f"{r['surprise']:+.1f}".replace(".", ",")
+        amount = f"{i['value']:,.0f}".replace(",", " ")
+        out.append({"ticker": i["ticker"], "strong": True,
+                    "why": f"rapport+insyn: EPS {beat} % ({r['date']}), {amount} {i['currency']} köpt {i['last']} av {D.insider_who(i)}, "
+                           f"EPS {f(r['actual'])} mot väntat {f(r['est'])}"})
+    return out
+
+
+def closes(tickers, start: str) -> dict[str, list]:
+    """Stängningskurser per dag från Yahoo, {ticker: [(datum, kurs)]}: för aktier som inte bevakades kring rapporten."""
+    df = yf.download(list(tickers), start=start, interval="1d", auto_adjust=False, progress=False)["Close"]
+    return {t: [(i.date().isoformat(), float(v)) for i, v in df[t].dropna().items()] for t in tickers if t in df}
+
+
+def move_since(rows, r, market, price, now=None) -> dict | None:
+    """Kursrörelsen sedan en rapport: {"move", "base"}. Utgår från sista kursen före den första handel som kände till
+    rapporten: dagen före, eller rapportdagen själv när rapporten kom efter stängning. `rows` är (ts, kurs, dagens
+    rörelse) ur signals i tidsordning. Kom aktien på bevakning samma dag räknas gårdagens stängning ut ur dagens rörelse.
+    None när kurser saknas eller börsen inte har öppnat sedan rapporten."""
+    first = date.fromisoformat(r["date"]) + timedelta(days=1 if r.get("after") else 0)
+    while not hours.is_trading_day(market, first):
+        first += timedelta(days=1)
+    prev = first - timedelta(days=1)
+    while not hours.is_trading_day(market, prev):
+        prev -= timedelta(days=1)
+    m = C.MARKETS[market]
+    opens = datetime.combine(first, m["open"], m["tz"]).astimezone(C.TZ).strftime("%Y-%m-%d %H:%M")
+    if not price or (now or datetime.now(C.TZ)).strftime("%Y-%m-%d %H:%M") < opens:
+        return None
+    before = [x[1] for x in rows if prev.isoformat() <= x[0] < opens and x[1]]
+    if before:
+        base = before[-1]
+    else:
+        day = [x for x in rows if x[0][:10] == first.isoformat() and x[1] and x[2] is not None
+               and hours.is_open(market, datetime.strptime(x[0], "%Y-%m-%d %H:%M").replace(tzinfo=C.TZ))]
+        if not day:
+            return None
+        base = day[-1][1] / (1 + day[-1][2])
+    return {"move": price / base - 1, "base": prev.isoformat()}
 
 
 # --- blankning ---------------------------------------------------------------------------------------
@@ -230,5 +292,5 @@ def shorts(force=False) -> dict[str, dict]:
                     keep = prev.get("changed") == today
                     out[t] = {"pct": pct, "date": str(day)[:10], "issuer": issuer,
                               "prev_pct": prev.get("prev_pct") if keep else None, "changed": prev.get("changed")}
-    SHORTS.write_text(json.dumps(out, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(SHORTS, json.dumps(out, ensure_ascii=False, indent=1))
     return out
