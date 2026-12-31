@@ -15,7 +15,7 @@ råkar gå i rätt ögonblick:
 Filen håller en rad per innehav: {"opened", "peak", "target", "under", "over", "stop", "trail"}. Toppen mäts vid varje tick."""
 import json
 
-from . import bots as B, config as C
+from . import bots as B, config as C, files
 
 FILE = C.BotPath("exits.json")
 KEYS = ("target", "under", "over", "stop", "trail")
@@ -30,7 +30,7 @@ def load():
 
 def save(plans):
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps(plans, ensure_ascii=False, indent=1, sort_keys=True), encoding="utf-8")
+    files.write(FILE, json.dumps(plans, ensure_ascii=False, indent=1, sort_keys=True))
 
 
 def underlying(tk, spec):

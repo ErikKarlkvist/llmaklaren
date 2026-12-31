@@ -30,7 +30,7 @@ import time
 from datetime import date, datetime, timedelta
 from contextlib import contextmanager
 
-from . import config as C
+from . import config as C, files
 
 BOTS = {
     "main": {"name": "Termy", "kind": "llm", "risk": "hög",
@@ -134,7 +134,7 @@ def _broker_file():
 def connected(day: str | None = None) -> str:
     """Sparar dagen då Erik slog på (eller förnyade) mäklarens koppling. Ger dagen den går ut."""
     d = date.fromisoformat(day) if day else datetime.now(C.TZ).date()
-    _broker_file().write_text(json.dumps({"connected": d.isoformat()}), encoding="utf-8")
+    files.write(_broker_file(), json.dumps({"connected": d.isoformat()}))
     return (d + timedelta(days=LIVE_DAYS)).isoformat()
 
 
@@ -185,7 +185,7 @@ def alarm_add(ticker: str, alarm_id: str, text: str, held: bool = True) -> dict:
     if any(str(r["id"]) == str(alarm_id) for r in rows):
         raise ValueError(f"larm {alarm_id} står redan i listan")
     row = {"id": str(alarm_id), "ticker": ticker.upper(), "text": text.strip(), "set": datetime.now(C.TZ).strftime("%Y-%m-%d %H:%M"), "held": bool(held)}
-    _alarm_file().write_text(json.dumps(rows + [row], ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(_alarm_file(), json.dumps(rows + [row], ensure_ascii=False, indent=1))
     return row
 
 
@@ -194,7 +194,7 @@ def alarm_drop(alarm_id: str) -> dict:
     hit = [r for r in rows if str(r["id"]) == str(alarm_id)]
     if not hit:
         raise ValueError(f"hittar inget larm med id {alarm_id}")
-    _alarm_file().write_text(json.dumps([r for r in rows if r not in hit], ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(_alarm_file(), json.dumps([r for r in rows if r not in hit], ensure_ascii=False, indent=1))
     return hit[0]
 
 
@@ -260,7 +260,7 @@ def start_round(bot: str):
         ROUND.unlink(missing_ok=True)
         return
     C.DATA.mkdir(parents=True, exist_ok=True)
-    ROUND.write_text(bot, encoding="utf-8")
+    files.write(ROUND, bot)
 
 
 def take_flag(argv: list[str]) -> list[str]:

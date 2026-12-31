@@ -7,7 +7,7 @@ import sys
 from datetime import datetime
 
 from bot import config as C, data as D, edge as E, rotate, store, extras as X, hours, instruments as I, ledger as L, wake
-from bot import bots as B, cloud, conds as CO, decil as DC, discover, exits as EX, held as H, lock, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
+from bot import bots as B, cloud, conds as CO, decil as DC, discover, exits as EX, files, held as H, lock, macrocal as MC, nav as NAV, optflow as OF, reddit as RD, rulebots as RB, sec as SEC
 
 
 
@@ -27,7 +27,7 @@ def load_insider():
         return json.loads(cache.read_text(encoding="utf-8"))
     try:
         rows = D.match_insider(D.fetch_insider())
-        cache.write_text(json.dumps(rows, ensure_ascii=False), encoding="utf-8")
+        files.write(cache, json.dumps(rows, ensure_ascii=False))
         return rows
     except Exception as ex:
         log(f"insyn misslyckades: {ex}")
@@ -200,7 +200,7 @@ def _run(force=False):
         if n["link"] and n["link"] not in seen and (n["link"], n["ticker"]) not in dup:
             dup.add((n["link"], n["ticker"]))
             new_news.append(n)
-    insider = D.insider_clean(load_insider(), prices, ins_fx)   # SEK, och flaggan osäker eller program
+    insider = D.insider_clean(load_insider(), prices, ins_fx)   # SEK, och flaggan osäker, program eller intern
     store.put_insider(insider)
 
     # hela texten för nya, matchade nyheter (max 6 per körning): innehav först, sedan pressmeddelanden, sist Yahoo.
@@ -240,10 +240,14 @@ def _run(force=False):
     net_buys = D.insider_net_buys(insider)      # förvärv minus avyttringar per person, så att växlingar inte räknas
     today = datetime.now(C.TZ).strftime("%Y-%m-%d")
     try:                                        # FI visar samma post i tre dagar: den triggar bara första dagen
-        ins_seen = store.first_seen(("insyn", "insynsprogram"))
+        ins_seen = store.first_seen(("insyn", "insynsprogram", "internaffär", "rapport+insyn"))
     except Exception as ex:
         ins_seen = {}
         log(f"kunde inte läsa tidigare insynstriggers: {ex}")
+
+    def bought_before(tr):                      # redan sedd en tidigare dag: rundan har bedömt köpet
+        first = ins_seen.get((tr["ticker"], store.event_key(E.event_type(tr["why"]), tr["why"])))
+        return bool(first and first < today)
     for i in net_buys:
         # osäker: priset långt från aktiens kurs. Texten bär postens egen valuta, så att den inte ändras med växelkursen
         # varje tick (då skulle samma köp loggas och väcka boten om och om igen)
@@ -253,13 +257,14 @@ def _run(force=False):
         who = D.insider_who(i)                  # namn, roll och om köpet gjorts av en närstående (t.ex. ett ägarbolag)
         if i.get("flag") == "program":                                    # aktieprogram: aldrig en stark signal
             tr = {"ticker": i["ticker"], "why": f"insynsprogram: trolig programtilldelning {amount} {i['currency']} till {who}"}
+        elif i.get("flag") == "intern":                                   # aktierna bytte ägare inom kretsen: aldrig stark
+            tr = {"ticker": i["ticker"], "why": f"internaffär: {amount} {i['currency']} till {who}, "
+                                                f"{' och '.join(i['sellers'])} sålde lika mycket samma dag"}
         else:
             tr = {"ticker": i["ticker"], "strong": i["value_sek"] >= C.WAKE_INSIDER_KR,
                   "why": f"insynsköp {amount} {i['currency']} netto av {who}"}
-        first = ins_seen.get((i["ticker"], store.event_key(E.event_type(tr["why"]), tr["why"])))
-        if first and first < today:
-            continue                            # redan sedd en tidigare dag: rundan har bedömt köpet
-        triggers.append(tr)
+        if not bought_before(tr):
+            triggers.append(tr)
 
     def safe(fn, default):
         try:
@@ -317,6 +322,7 @@ def _run(force=False):
     # utfall mot konsensus (EPS) för rapporter som just kommit
     eps = safe(X.eps_results, {})
     triggers += X.eps_triggers(eps, held_und)
+    triggers += [tr for tr in safe(lambda: X.eps_insider_triggers(eps, net_buys), []) if not bought_before(tr)]
     for t, v in short_pos.items():
         if v.get("prev_pct") is not None and abs(v["pct"] - v["prev_pct"]) >= 0.5:
             triggers.append({"ticker": t, "why": f"blankning {v['prev_pct']:.2f} % -> {v['pct']:.2f} %"})
@@ -380,7 +386,7 @@ def _run(force=False):
                   key=lambda kv: -(kv[1].get("vol_ratio") or 0))[:8])},
               "reddit": {"ts": reddit.get("ts"), "tickers": dict(list(reddit.get("tickers", {}).items())[:8])},
               "attention": dict(sorted(attention.items(), key=lambda kv: -kv[1]["ratio"])[:6]), "triggers": triggers}
-    (C.DATA / "latest.json").write_text(json.dumps(latest, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(C.DATA / "latest.json", json.dumps(latest, ensure_ascii=False, indent=1))
     n_ev = E.log_history(snap["ts"], sig, triggers, {**cand_px, **prices})
     lj = C.DATA / "learn.json"
     if not cloud.enabled() and (not lj.exists() or datetime.fromtimestamp(lj.stat().st_mtime).date() < datetime.now().date()):

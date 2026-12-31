@@ -4,7 +4,7 @@ import json
 import subprocess
 from datetime import datetime, timedelta
 
-from . import config as C
+from . import config as C, files
 
 STATE = C.DATA / "wakes.json"
 LOGS = C.DATA / "wake_logs"
@@ -75,14 +75,14 @@ def maybe_wake(strong: list[dict], open_mkts: list[str]):
         # Rundan kom aldrig igång. Räkna inte av kvoten och glöm inte triggern, men lämna ett spår som q.py visar.
         msg = (path.read_text(encoding="utf-8", errors="replace").strip().splitlines() or [f"avslutades med kod {proc.returncode}"])[0][:200]
         st["last_error"] = {"ts": f"{now:%Y-%m-%d %H:%M}", "msg": msg}
-        STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+        files.write(STATE, json.dumps(st, ensure_ascii=False, indent=1))
         raise WakeFailed(msg)
     st.pop("last_error", None)
     day["count"] += 1
     day["keys"] += [f"{t['ticker']}|{t['why'][:40]}" for t in new]
     st = {k: v for k, v in st.items() if k >= (now.date() - timedelta(days=7)).isoformat() and k != "last_error"}
     st[today] = day
-    STATE.write_text(json.dumps(st, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(STATE, json.dumps(st, ensure_ascii=False, indent=1))
     return desc
 
 

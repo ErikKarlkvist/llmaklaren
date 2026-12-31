@@ -27,7 +27,7 @@ import math
 import re
 from datetime import datetime, timedelta
 
-from . import bots as B, config as C, ledger as L, rulebots as RB
+from . import bots as B, config as C, files, ledger as L, rulebots as RB
 
 RANK = C.DATA / "decil.json"
 VETO = C.BotPath("vetoes.json")
@@ -154,7 +154,7 @@ def refresh(now=None, force=False) -> dict:
     uni = one_class(screen())
     names = {x["ticker"]: x["name"] for x in uni}
     rk = rank(history(sorted(names) + [INDEX]), names, now)
-    RANK.write_text(json.dumps(rk, ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(RANK, json.dumps(rk, ensure_ascii=False, indent=1))
     return rk
 
 
@@ -220,7 +220,7 @@ def news(nordic=(), force=False) -> int:
     seen = store.seen_news(n["link"] for n in items)
     new = [n for n in items if n["link"] not in seen]
     store.put_news(now.strftime("%Y-%m-%d %H:%M"), new)
-    NEWS_STAMP.write_text(json.dumps({"ts": now.strftime("%Y-%m-%d %H:%M"), "tickers": len(tks), "new": len(new)}), encoding="utf-8")
+    files.write(NEWS_STAMP, json.dumps({"ts": now.strftime("%Y-%m-%d %H:%M"), "tickers": len(tks), "new": len(new)}))
     health.report("momentumlistans nyheter", len(items), failed, 2 * len(tks))
     return len(new)
 
@@ -280,7 +280,7 @@ def veto(ticker: str, reason: str, prices: dict, now=None, own=True) -> dict:
          "replaced_by": repl["ticker"] if repl else None,
          "repl_price": (prices.get(repl["ticker"]) or repl["close"]) if repl else None}
     VETO.parent.mkdir(parents=True, exist_ok=True)
-    VETO.write_text(json.dumps(vetoes() + [v], ensure_ascii=False, indent=1), encoding="utf-8")
+    files.write(VETO, json.dumps(vetoes() + [v], ensure_ascii=False, indent=1))
     return v
 
 
