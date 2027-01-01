@@ -219,3 +219,19 @@ def test_skip_kraver_tagg_sa_att_skalet_inte_gissas():
                        capture_output=True, text=True, env={**os.environ})
     assert r.returncode != 0 and "hakparentes" in r.stderr
     assert review.reason_class("[rörelse] Ingen rapport eller insyn bakom") == "rörelse"
+
+
+def test_utfall_per_hypotes_ur_motiveringen():
+    """V53: Termy räknade utfallet per hypotes för hand. En affär som nämner två hypoteser räknas i båda."""
+    pos = [{"reason": "[övrigt] H5: kvällstrigger (H8 utan vinstskydd)", "pnl": -52.0, "alpha": -0.099},
+           {"reason": "[insyn] Regel 1 och H1", "pnl": 35.0, "alpha": 0.04},
+           {"reason": "[styrka] Regel 3", "pnl": 10.0, "alpha": 0.01}]
+    sk = [{"reason": "[övrigt] H5: för sent", "edge": 0.02, "verdict": "missad", "done": True, "why": "övrigt", "market": "US"},
+          {"reason": "[rapport] H12 tema", "edge": -0.03, "verdict": "rätt att avstå", "done": False, "why": "rapport", "market": "SE"}]
+    rows = {h["name"]: h for h in review.by_hypothesis(pos, sk)}
+    assert list(rows) == ["H1", "H5", "H8", "H12"]
+    assert rows["H5"]["bought"]["n"] == 1 and rows["H5"]["bought"]["pnl"] == -52.0
+    assert rows["H5"]["skipped"]["n"] == 1 and rows["H5"]["skipped"]["missed"] == 1
+    assert rows["H8"]["bought"]["alpha"] == -0.099 and rows["H8"]["skipped"] is None
+    assert rows["H12"]["bought"] is None and rows["H12"]["skipped"]["right"] == 1 and rows["H12"]["open"] == 1
+    assert review.hypotheses("HH5 och H10, inte H") == ["H10"]

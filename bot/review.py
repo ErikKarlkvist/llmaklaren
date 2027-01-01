@@ -179,9 +179,32 @@ def timing_summary(rows):
             "late": grp([r for r in timed if r["pre"] >= LATE_MOVE]), "early": grp([r for r in timed if r["pre"] < LATE_MOVE])}
 
 
+HYP_RE = re.compile(r"\bH(\d{1,2})\b")
+
+
+def hypotheses(text: str) -> list:
+    """Hypoteserna (H1, H2 …) som en motivering nämner, i den ordning de står."""
+    return list(dict.fromkeys(f"H{n}" for n in HYP_RE.findall(text or "")))
+
+
+def by_hypothesis(rows, skips):
+    """Utfallet per hypotes som motiveringen nämner: köpen mot index och de avstådda åt affärens håll. En affär som
+    nämner två hypoteser räknas i båda. V53: Termy räknade det för hand i veckoreflektionen."""
+    names = sorted({h for r in list(rows) + list(skips) for h in hypotheses(r.get("reason"))}, key=lambda h: int(h[1:]))
+    out = []
+    for h in names:
+        pos = [r for r in rows if h in hypotheses(r.get("reason"))]
+        sk = [r for r in skips if h in hypotheses(r.get("reason"))]
+        out.append({"name": h, "bought": _group([{**r, "all": h} for r in pos], "all")[0] if pos else None,
+                    "skipped": skip_summary(sk)["total"] if sk else None,
+                    "open": sum(not r["done"] for r in sk)})
+    return out
+
+
 def summary(rows, skips=None, sales=None):
     by_why = [{**g, "level": level(g), "size": C.SIZE_LEVELS[level(g)]} for g in _group(rows, "why")]
     return {"positions": rows, "by_kind": _group(rows, "kind"), "by_why": by_why, "by_market": by_market(rows),
+            "by_hyp": by_hypothesis(rows, skips or []),
             "total": _group([{**r, "all": "alla"} for r in rows], "all")[0] if rows else None,
             "skips": skip_summary(skips or []), "sales": skip_summary(sales or [])}
 
