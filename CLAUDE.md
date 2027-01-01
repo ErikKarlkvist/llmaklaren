@@ -77,7 +77,7 @@ Lägg aldrig anslutningssträngen i en fil som committas. Kör aldrig launchd-jo
 .venv/bin/python q.py read <id>             # brödtext för en nyhet, max 4 000 tecken (hämtas vid läsningen om ticken inte hann)
 .venv/bin/python q.py journal 10            # senaste dagboksraderna
 .venv/bin/python q.py candidates            # aktier utanför listan som sticker ut, per börs (screener + insyn), med rubriker för de tre främsta
-.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, avstådda beslut och vad som hände efter varje försäljning
+.venv/bin/python q.py eval                  # mina egna affärer mot index per verktyg, skäl och marknad (Stockholm och USA), hur sent varje köp kom, insatsnivå per skäl, avstådda beslut, vad som hände efter varje försäljning och utfallet per hypotes (H1, H2 … i motiveringen)
 .venv/bin/python q.py calendar 14           # tunga makrobesked framåt (! = Fed, KPI, jobbrapport, Riksbanken)
 .venv/bin/python q.py options NVDA          # optionsflödet i USA: put/call, volym mot egen median, ovanliga kontrakt
 .venv/bin/python q.py sec NVDA [2]            # 8-K och Form 4 hos SEC i 45 dagar. Med radnummer: pressmeddelandet i den 8-K:n

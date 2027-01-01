@@ -126,3 +126,45 @@ def test_runda_pa_stangningsminuten_en_halvdag_raknas_inte():
     rows = {r["bot"]: r for r in q.round_rows(datetime(2026, 12, 28, 6, 0, tzinfo=C.TZ))}
     assert rows["Nettan"]["day"] == "2026-12-24"
     assert rows["Nettan"]["missing"] == [] and rows["Nettan"]["expected"] == 2
+
+
+def test_forsta_dagen_i_manaden_laser_gardagen_ur_arkivet():
+    """1 januari 2027: dagboken har roterats, så nyårsaftonens rundor ligger i journal/2026-12.md och räknas ändå."""
+    from datetime import datetime, timedelta
+    from bot import bots as B, hours
+    now = datetime(2027, 1, 1, 6, 0, tzinfo=C.TZ)
+    with B.use("fri"):
+        times = [r for r in (B.rounds("fri") or C.SCHEDULED_ROUNDS) if hours.any_open(datetime(2026, 12, 31, *map(int, r.split(":")), tzinfo=C.TZ) + timedelta(minutes=1))]
+        (C.bot_dir() / "journal").mkdir(parents=True, exist_ok=True)
+        (C.bot_dir() / "journal" / "2026-12.md").write_text("\n\n".join(
+            f"**2026-12-31 {t}** runda" for t in times), encoding="utf-8")
+        (C.bot_dir() / "journal.md").write_text("**2027-01-01 05:00** ny månad", encoding="utf-8")
+    rows = {r["bot"]: r for r in q.round_rows(now)}
+    assert times and rows["Nettan"]["day"] == "2026-12-31"
+    assert rows["Nettan"]["missing"] == [] and rows["Nettan"]["expected"] == len(times)
+    assert rows["Termy"]["missing"]               # Termy har inget arkiv: hans rundor saknas, i stället för att inte kontrolleras
+
+
+def test_makro_far_terminerna_nar_yahoo_inte_ger_fem_dagar(monkeypatch):
+    """Nyår 2026: med period 5d gav Yahoo inga staplar för terminerna (koppar +10 % på nyårsafton syntes inte)."""
+    idx = pd.date_range("2026-12-01", "2026-12-31", freq="B")
+
+    def download(tickers, period=None, **k):
+        cols = {}
+        for t in tickers:
+            empty = period == "5d" and t.endswith("=F")
+            vals = [float("nan")] * len(idx) if empty else [5.0] * (len(idx) - 1) + [5.5]
+            cols[(t, "Close")] = vals
+        return pd.DataFrame(cols, index=idx)
+    monkeypatch.setattr(E.yf, "download", download)
+    out = E.macro()
+    assert out["HG=F"]["last"] == 5.5 and out["HG=F"]["chg"] == 0.1
+    assert set(out) == set(E.MACRO)
+
+
+def test_halsan_varnar_nar_halva_makron_saknas(offline, monkeypatch):
+    few = {tk: {"name": n, "last": 1.0, "chg": 0.0} for tk, n in list(E.MACRO.items())[:5]}
+    monkeypatch.setattr(E, "macro", lambda *a, **k: few)
+    tick.main(force=True)
+    rows = {r["name"]: r for r in q.health_rows()}
+    assert rows["makro"]["flag"] == f"bara 5 av {len(E.MACRO)}"

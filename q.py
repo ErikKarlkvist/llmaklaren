@@ -64,11 +64,11 @@ def own_triggers(trig: list) -> list:
     return H.view(trig)
 
 
-def journal_entries():
-    p = C.bot_dir() / "journal.md"
-    if not p.exists():
-        return []
-    return [e.strip() for e in re.split(r"\n(?=\*\*\d{4}-\d\d-\d\d \d\d:\d\d\*\*)", p.read_text(encoding="utf-8")) if e.strip()]
+def journal_entries(month=None):
+    """Dagbokens rader. Med `month` (ÅÅÅÅ-MM) först också månadsarkivet, dit dagboken flyttas när månaden byts."""
+    paths = ([C.bot_dir() / "journal" / f"{month}.md"] if month else []) + [C.bot_dir() / "journal.md"]
+    text = "\n".join(p.read_text(encoding="utf-8") for p in paths if p.exists())
+    return [e.strip() for e in re.split(r"\n(?=\*\*\d{4}-\d\d-\d\d \d\d:\d\d\*\*)", text) if e.strip()]
 
 
 # --- brief ---------------------------------------------------------------------------------------------
@@ -113,7 +113,9 @@ def health_rows() -> list[dict]:
         rows.append(row(f"nyheter {src}", ts, n, limit))
     rows.append(row("insyn (FI)", (con.execute("SELECT max(published) FROM insider").fetchone()[0] or "")[:16] or None,
                     con.execute("SELECT count(*) FROM insider WHERE published >= ?", (week,)).fetchone()[0], 96))
-    rows.append(row("makro", con.execute("SELECT max(ts) FROM macro").fetchone()[0], len(d.get("macro", {})), 1))
+    # V53: terminerna (koppar, olja, guld, S&P och Nasdaq) föll bort i två dagar utan att raden varnade
+    rows.append(row("makro", con.execute("SELECT max(ts) FROM macro").fetchone()[0], len(d.get("macro", {})), 1,
+                    floor=len(E.MACRO) - 2, what=f"av {len(E.MACRO)}"))
     half_w, half_us = len(C.WATCHLIST) // 2, len(C.WATCHLIST_US) // 2
     reported = HL._load()
     for name, f, limit, count, floor, what in (
@@ -164,13 +166,11 @@ def round_rows(now=None) -> list[dict]:
         # en runda på stängningsminuten (19:00 en amerikansk halvdag) hittar börsen stängd och avslutas utan dagboksrad
         times = [t for t in times if hours.any_open(t + timedelta(minutes=1))
                  or hours.round_mode(t) == "morgon" and "08:50" in (B.rounds(b) or [])]
-        if day.month != now.month:                # dagboken roteras per månad: gårdagens rader ligger inte kvar
-            out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": [], "skipped": True})
-            continue
-        with B.use(b):
-            stamps = [datetime.strptime(e[2:18], "%Y-%m-%d %H:%M").replace(tzinfo=C.TZ) for e in journal_entries() if e[2:12] == day.isoformat()]
+        with B.use(b):                            # dagboken roteras per månad: den första i månaden ligger gårdagen i arkivet
+            stamps = [datetime.strptime(e[2:18], "%Y-%m-%d %H:%M").replace(tzinfo=C.TZ)
+                      for e in journal_entries(day.strftime("%Y-%m")) if e[2:12] == day.isoformat()]
         missing = [t.strftime("%H:%M") for t in times if not any(t <= s <= t + timedelta(minutes=ROUND_WINDOW) for s in stamps)]
-        out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": missing, "skipped": False})
+        out.append({"bot": B.name(b), "day": day.isoformat(), "expected": len(times), "missing": missing})
     return out
 
 
@@ -182,8 +182,8 @@ def health():
     rr = round_rows()
     print(f"Rundor {rr[0]['day']} (senaste handelsdagen):")
     for r in rr:
-        print(f"  {'!' if r['missing'] else ' '} {r['bot']:7} " + ("dagboken är roterad, går inte att kontrollera" if r["skipped"] else
-              f"{r['expected'] - len(r['missing'])} av {r['expected']} rundor" + (f" · saknas {', '.join(r['missing'])}" if r["missing"] else "")))
+        print(f"  {'!' if r['missing'] else ' '} {r['bot']:7} {r['expected'] - len(r['missing'])} av {r['expected']} rundor"
+              + (f" · saknas {', '.join(r['missing'])}" if r["missing"] else ""))
     print(f"Datakällor mot senaste tick {latest().get('ts')} (! = tomt, gammalt eller mest misslyckade anrop):")
     for r in rows:
         print(f"  {'!' if r['flag'] else ' '} {r['name']:18} senast {r['ts']:16} · {r['n']:>4} st" + (f" · {r['flag']}" if r["flag"] else ""))
@@ -707,6 +707,7 @@ def evaluate():
         print(f"  {m['name']:18} {m['n']} st  {m['pnl']:+8.0f} kr  alfa i snitt {pct(m['alpha'], 2):>8}  slog index {m['beat']} av {m['measured']}")
         for g in m["by_kind"] + m["by_why"]:
             print(f"    {g['name']:18} {g['n']} st  {g['pnl']:+8.0f} kr  alfa i snitt {pct(g['alpha'], 2):>8}  slog index {g['beat']} av {g['measured']}")
+    hypotheses(rv.get("by_hyp") or [])
     try:
         timing(review.entry_timing(rv["positions"]))
     except Exception as ex:                       # databasen svarar inte: resten av utvärderingen gäller ändå
@@ -740,6 +741,21 @@ def veto_review():
         print(f"  {r['ts'][:10]} {short(r['ticker']):10} {a:>7}  mot {short(r['replaced_by'] or 'kassa'):10} {b:>7}  {verdict}{' · pågår' if r['open'] else ''}{'' if r.get('own', True) else ' · praktiskt, räknas inte'}  {cut(r['reason'], 70)}")
     if rv["measured"]:
         print(f"  {rv['right']} av {rv['measured']} egna veton var rätt, i snitt {pct(rv['avg_gain'], 2)} för ersättaren. Dra inga slutsatser före ett trettiotal.")
+
+
+def hypotheses(rows):
+    """Utfallet per hypotes (H1, H2 … i motiveringen): köpen mot index och de avstådda åt affärens håll."""
+    if not rows:
+        return
+    print(f"Per hypotes (ur motiveringen; köp mot index, avstådda efter {C.SKIP_DAYS} handelsdagar, en affär kan nämna flera):")
+    for h in rows:
+        parts = []
+        if (g := h["bought"]):
+            parts.append(f"köp {g['n']} st {g['pnl']:+.0f} kr, alfa i snitt {pct(g['alpha'], 2)}, slog index {g['beat']} av {g['measured']}")
+        if (k := h["skipped"]):
+            parts.append(f"avstod {k['n']} st, i snitt {pct(k['edge'], 2)}, missade {k['missed']}, rätt {k['right']}"
+                         + (f" ({h['open']} pågår)" if h["open"] else ""))
+        print(f"  {h['name']:4} " + " · ".join(parts))
 
 
 def sales(rv):

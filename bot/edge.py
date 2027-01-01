@@ -78,7 +78,9 @@ def log_history(ts, signals, triggers, prices):
 # --- makro ---------------------------------------------------------------------------------------------
 
 def macro():
-    raw = yf.download(list(MACRO), period="5d", interval="1d", progress=False, group_by="ticker", auto_adjust=False)
+    # en månad, inte fem dagar: kring nyår 2026 gav Yahoo inga staplar alls för terminerna (koppar, olja, guld,
+    # S&P- och Nasdaq-terminen) med period 5d, fast 7d och längre svarade. Bara de två sista stängningarna används
+    raw = yf.download(list(MACRO), period="1mo", interval="1d", progress=False, group_by="ticker", auto_adjust=False)
     out = {}
     for tk, name in MACRO.items():
         try:
